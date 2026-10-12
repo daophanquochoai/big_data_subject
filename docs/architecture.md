@@ -1,6 +1,6 @@
 # Kiến trúc hệ thống: Nền tảng bảo trì dự đoán cho IoT công nghiệp
 
-Đề tài 9 trong `De tai chi tiet.pdf`. Tài liệu này mô tả hệ thống sẽ xây, lý do của từng lựa chọn, và những điểm chưa kiểm chứng. Thuật ngữ in đậm lần đầu (Máy, Bản tin, Chu kỳ, RUL...) được định nghĩa trong [`CONTEXT.md`](../CONTEXT.md). Nguồn tài liệu cho các khẳng định kỹ thuật về Kafka, Spark, Airflow nằm trong [`research/iot-streaming-platform.md`](research/iot-streaming-platform.md).
+Đề tài 9 trong `De tai chi tiet.pdf`. Tài liệu này mô tả hệ thống sẽ xây, lý do của từng lựa chọn, và những điểm chưa kiểm chứng. Thuật ngữ in đậm lần đầu (Máy, Bản tin, Chu kỳ, RUL...) được định nghĩa ở Mục 15. Kế hoạch triển khai nằm trong [`plan.md`](plan.md).
 
 Trạng thái: **bản thiết kế, chưa có phần nào được chạy thử.** Mục 13 liệt kê những gì còn là giả định.
 
@@ -59,12 +59,13 @@ flowchart LR
   SIM -->|key = machine_id| K1[[Kafka<br/>sensor.raw]]
   SIM -->|khi Máy hỏng| K2[[Kafka<br/>machine.failed]]
 
-  K1 --> CLEAN[Làm sạch<br/>+ chuẩn hóa theo<br/>Điều kiện vận hành]
   subgraph SPARK[Spark Structured Streaming]
-    CLEAN --> Q1[Truy vấn lưu kho]
-    CLEAN --> Q2[Truy vấn chấm điểm<br/>cửa sổ trượt → mô hình]
+    Q1[Truy vấn lưu kho<br/>làm sạch]
+    Q2[Truy vấn chấm điểm<br/>làm sạch → chuẩn hóa →<br/>cửa sổ trượt → mô hình]
     Q3[Truy vấn sự kiện hỏng]
   end
+  K1 --> Q1
+  K1 --> Q2
   K2 --> Q3
 
   Q1 --> LAKE[(Kho Parquet)]
@@ -94,17 +95,20 @@ Một chương trình Python chạy trong container, đóng vai toàn bộ nhà 
 
 | Nhóm | Tỷ lệ | Dùng để |
 |---|---|---|
-| Nhóm huấn luyện gốc | 80% số Máy train | Huấn luyện mô hình đầu tiên, tính bảng thống kê chuẩn hóa |
-| Nhóm phát lại | 20% số Máy train | Nguồn vòng đời cho bộ phát lại |
-| Tập test chính thức | 707 Máy + file RUL | Chỉ dùng để đo; không bao giờ đưa vào huấn luyện |
+| Nhóm huấn luyện gốc | 70% số Máy train (khoảng 496) | Huấn luyện mô hình đầu tiên, tính bảng thống kê chuẩn hóa |
+| Nhóm kiểm định | 10% số Máy train (khoảng 71) | Tập đo của Cổng kiểm định; không bao giờ đưa vào huấn luyện |
+| Nhóm phát lại | 20% số Máy train (khoảng 142) | Nguồn vòng đời cho bộ phát lại |
+| Tập test chính thức | 707 Máy + file RUL | Chỉ đo để báo cáo; không dùng để huấn luyện hay để chọn mô hình |
+
+Cổng kiểm định không dùng tập test chính thức: nếu dùng nó để chọn mô hình thì RMSE báo cáo trên chính tập đó không còn khách quan và không so được với các bài nghiên cứu.
 
 Nhóm phát lại lấy từ tập train vì các Máy này chạy tới lúc hỏng, nên kiểm tra được Lệnh bảo trì có ra trước khi hỏng hay không.
 
 **Máy ảo.** Bộ phát lại luôn giữ khoảng 500 Máy ảo đang sống. Mỗi Máy ảo:
 
 - nhận một mã mới (`vm-000001`, `vm-000002`, ...), không lộ nguồn gốc;
-- chạy theo vòng đời của một Máy ngẫu nhiên trong nhóm phát lại, cộng thêm nhiễu Gauss nhỏ riêng để hai bản sao không trùng nhau;
-- phát một Bản tin mỗi giây, tức **1 Chu kỳ = 1 giây**, với `event_time` là thời điểm phát;
+- chạy theo vòng đời của một Máy ngẫu nhiên trong nhóm phát lại, cộng thêm nhiễu Gauss nhỏ riêng vào số đo cảm biến để hai bản sao không trùng nhau (ba cột thiết lập giữ nguyên, vì Điều kiện vận hành suy ra từ chúng);
+- phát một Bản tin mỗi giây, tức **1 Chu kỳ = 1 giây**, với `event_time` là thời điểm phát. Trong dữ liệu gốc một Chu kỳ là một chuyến bay; hệ thống nén thời gian để một vòng đời diễn ra trong vài phút. Mọi khoảng thời gian tính bằng giây trong tài liệu này vì thế nên đọc là số Chu kỳ;
 - khi hết vòng đời thì phát một sự kiện hỏng vào `machine.failed`, và một Máy ảo mới được sinh thay thế.
 
 Lúc khởi động, các Máy ảo bắt đầu ở Chu kỳ ngẫu nhiên trong vòng đời để không hỏng đồng loạt.
@@ -155,7 +159,7 @@ Dùng mã máy làm khóa để mọi Bản tin của một Máy vào cùng mộ
 
 ## 6. Xử lý luồng (Spark Structured Streaming)
 
-Một ứng dụng Spark chạy ba truy vấn luồng. Hai truy vấn đầu dùng chung phần làm sạch và chuẩn hóa.
+Một ứng dụng Spark chạy ba truy vấn luồng. Truy vấn lưu kho và truy vấn chấm điểm gọi cùng một hàm làm sạch, nhưng mỗi truy vấn tự đọc `sensor.raw` và tự giữ trạng thái riêng: dùng chung mã, không dùng chung phép tính.
 
 ### 6.1 Làm sạch
 
@@ -175,6 +179,8 @@ Sau bước này, số đo của mọi điều kiện nằm trên cùng một th
 ### 6.3 Truy vấn lưu kho
 
 Ghi Bản tin đã làm sạch (giá trị gốc, chưa chuẩn hóa) ra kho Parquet, phân vùng theo ngày. File sink của Spark bảo đảm mỗi Bản tin được ghi đúng một lần.
+
+Truy vấn này chạy mỗi phút một lô (trigger 1 phút) thay vì liên tục. File sink ghi ít nhất một file cho mỗi partition ở mỗi lô; để mặc định thì vài giờ chạy sinh ra hàng chục nghìn file nhỏ và bước đọc kho khi huấn luyện lại chậm dần. Kho không cần tươi tới từng giây.
 
 ### 6.4 Truy vấn chấm điểm
 
@@ -211,16 +217,17 @@ Dự đoán trùng không làm sai hiển thị vì Grafana lấy dự đoán m�
 | | Mô hình hồi quy | Mô hình phân lớp |
 |---|---|---|
 | Thuật toán | `GBTRegressor` (Spark MLlib) | `GBTClassifier` (Spark MLlib) |
-| Dự đoán | RUL, tính bằng Chu kỳ | Máy có hỏng trong N = 30 Chu kỳ tới không |
-| Nhãn | RUL thật, chặn trên ở 125 | 1 nếu RUL thật ≤ 30, ngược lại 0 |
+| Dự đoán | RUL, tính bằng Chu kỳ | Máy có hỏng trong N = 60 Chu kỳ tới không |
+| Nhãn | RUL thật, chặn trên ở 125 | 1 nếu RUL thật ≤ 60, ngược lại 0 |
 | Dùng để | Tính thời điểm đề xuất bảo trì | Quyết định có sinh Lệnh bảo trì không |
 | Chỉ số đánh giá | RMSE, riêng từng tập con và gộp | Precision, recall |
 
 - **Đặc trưng** (33 cột): trung bình và độ lệch chuẩn trong cửa sổ của 16 cảm biến đã chuẩn hóa, cộng tuổi của Máy.
 - **Chặn RUL ở 125.** Khi Máy còn khỏe, cảm biến chưa cho thấy dấu hiệu gì, nên bắt mô hình phân biệt RUL 200 với 300 là vô nghĩa. Đây là thông lệ trong các bài RUL trên C-MAPSS; cần tìm một bài cụ thể để trích trong báo cáo.
 - **Một mô hình chung cho cả bốn tập con.** Lúc chạy luồng, hệ thống không biết một Máy thuộc tập nào hay sẽ hỏng theo kiểu nào, nên không thể chọn mô hình theo tập.
-- **N = 30 và độ trễ.** Dự đoán ra chậm 10–15 giây, nên cảnh báo thực tế đến trước khi hỏng ít nhất khoảng 15 Chu kỳ.
-- **Đo trên tập test chính thức.** Với mỗi Máy test, lấy cửa sổ cuối cùng, dự đoán RUL, so với file `RUL_FD00x.txt`. Đây là cách đo để đối chiếu với các bài nghiên cứu.
+- **N = 60 và độ trễ.** Dự đoán ra chậm 10–15 Chu kỳ. N phải lớn hơn hẳn độ trễ cộng Khoảng an toàn (20), nếu không Lệnh bảo trì ra đời khi thời điểm đề xuất đã gần như qua. Với N = 60, lệnh xuất hiện trước khi hỏng khoảng 45 Chu kỳ và thời điểm đề xuất còn cách lúc ra lệnh khoảng 25 Chu kỳ. N là tham số; chỉnh lại sau khi đo precision/recall.
+- **Đo trên tập test chính thức.** Với mỗi Máy test, lấy cửa sổ cuối cùng, dự đoán RUL, so với file `RUL_FD00x.txt`. Đây là cách đo để đối chiếu với các bài nghiên cứu, và chỉ dùng cho báo cáo.
+- **Máy test quá ngắn.** Hai Máy trong FD004 test chỉ có 19 Chu kỳ, ít hơn ngưỡng 20 Bản tin mỗi cửa sổ. Khi đo trên tập test, ngưỡng này được bỏ để cả 707 Máy đều có dự đoán; báo cáo ghi rõ điều đó.
 
 Mỗi mô hình là một `PipelineModel` gồm bước ghép vectơ đặc trưng và bước GBT, lưu và nạp bằng API có sẵn của MLlib.
 
@@ -235,7 +242,7 @@ Trong `foreachBatch` của truy vấn chấm điểm, sau khi có dự đoán:
    - phiên bản mô hình đã dùng.
 3. Mỗi Máy ảo chỉ có một Lệnh bảo trì trong suốt vòng đời.
 
-Khoảng an toàn mặc định là 10 Chu kỳ.
+Khoảng an toàn mặc định là 20 Chu kỳ.
 
 **Đánh giá.** Khi sự kiện hỏng về tới Postgres, ghép với Lệnh bảo trì theo mã máy cho ra ba chỉ số, hiển thị trên Grafana:
 
@@ -293,16 +300,20 @@ build_training_set  >>  train  >>  validate  >>  branch  >>  promote
 
 | Bước | Việc làm |
 |---|---|
-| `build_training_set` | Lấy các Máy đã hỏng trong kho (ghép `readings` với `failures`), tính RUL cho từng Bản tin, gộp với nhóm huấn luyện gốc, tính đặc trưng bằng cùng hàm với job luồng |
+| `build_training_set` | Lấy tối đa 500 Máy hỏng gần nhất trong kho (ghép `readings` với `failures`), tính RUL cho từng Bản tin, gộp với nhóm huấn luyện gốc, tính đặc trưng bằng cùng hàm với job luồng |
 | `train` | Huấn luyện hai mô hình GBT, lưu vào một thư mục phiên bản mới |
-| `validate` | Đo mô hình ứng viên và Mô hình đang dùng trên cùng tập test chính thức; ghi kết quả vào `model_validation` |
-| `branch` | Cổng kiểm định: ứng viên được nhận nếu RMSE thấp hơn Mô hình đang dùng |
+| `validate` | Đo mô hình ứng viên và Mô hình đang dùng trên cùng nhóm kiểm định; ghi kết quả vào `model_validation` |
+| `branch` | Cổng kiểm định: ứng viên được nhận nếu RMSE của mô hình hồi quy thấp hơn và F1 của mô hình phân lớp không thấp hơn Mô hình đang dùng |
 | `promote` | Ghi lại `current.json` trỏ tới phiên bản mới |
 | `keep_current` | Không làm gì; phiên bản ứng viên vẫn nằm trên đĩa để tra cứu |
 
 Job luồng đọc `current.json` ở mỗi lô và tự nạp mô hình mới, nên việc thay mô hình không cần khởi động lại gì.
 
 Chỉ những Máy **đã hỏng** mới được đưa vào huấn luyện lại, vì Máy còn đang chạy chưa có RUL thật.
+
+Trần 500 Máy hỏng gần nhất có hai lý do. Ở 500 events/giây mỗi giờ có khoảng 7.800 Máy hỏng, không có trần thì thời gian huấn luyện tăng mãi theo thời gian hệ thống đã chạy. Và các Máy ảo đều là bản sao có nhiễu của khoảng 142 vòng đời trong nhóm phát lại; để chúng nhiều gấp chục lần nhóm huấn luyện gốc thì mô hình học thuộc 142 vòng đời đó.
+
+Hai mô hình luôn được nhận hoặc từ chối cùng nhau, vì chúng thuộc cùng một phiên bản.
 
 Airflow chỉ điều phối đường lạnh. Job luồng chạy liên tục và không nằm trong DAG.
 
@@ -332,6 +343,9 @@ Toàn bộ chạy bằng Docker Compose trên một laptop Windows 11 khoảng 1
 | `airflow` | Image riêng của dự án | Chế độ `standalone`, gọi `spark-submit` tại chỗ |
 | `grafana` | `grafana/grafana` 13.2.x | Nguồn dữ liệu Postgres khai báo sẵn |
 | `simulator` | Image riêng của dự án | Bộ phát lại |
+| `init` | Image riêng của dự án | Chạy một lần rồi thoát: chia nhóm, tính bảng thống kê chuẩn hóa, huấn luyện phiên bản đầu tiên nếu `models/current.json` chưa có |
+
+`spark` và `simulator` chỉ khởi động sau khi `init` thoát thành công. Nhờ vậy một lệnh `docker compose up` trên máy sạch dựng được hệ thống có sẵn mô hình, và job luồng không bao giờ chạy khi chưa có Mô hình đang dùng.
 
 Ba lựa chọn triển khai và lý do:
 
@@ -341,18 +355,18 @@ Ba lựa chọn triển khai và lý do:
 
 Thư mục dùng chung giữa các container: `src/` (mã), `dags/`, `data/` (dữ liệu gốc, kho Parquet, checkpoint), `models/`.
 
-Bản nháp `docker-compose.yml`, `docker/Dockerfile` và mã thử `src/spike_foreachbatch.py` đã có trong repo nhưng chưa chạy lần nào.
-
 ## 13. Điều chưa kiểm chứng và rủi ro
 
 | Điều chưa kiểm chứng | Ảnh hưởng nếu sai | Phương án lùi |
 |---|---|---|
 | Bộ phiên bản Spark 4.1.3, Kafka 4.2, Airflow 3.3.2 chạy được với nhau; các tag image tồn tại | Giai đoạn 0 kéo dài | Hạ từng thành phần xuống bản vá trước đó |
-| Áp `PipelineModel` trong `foreachBatch` trên dữ liệu luồng | Không chấm điểm được trên luồng | Tài liệu Spark bảo đảm `foreachBatch` nhận DataFrame tĩnh, nên rủi ro thấp; mã thử ở giai đoạn 0 xác nhận |
+| Áp `PipelineModel` trong `foreachBatch` trên dữ liệu luồng | Không chấm điểm được trên luồng | Tài liệu Spark bảo đảm `foreachBatch` nhận DataFrame tĩnh, nên rủi ro thấp; phép thử ở giai đoạn 0 xác nhận |
 | Khử trùng lặp rồi gom cửa sổ (hai phép có trạng thái nối tiếp) chạy được ở chế độ append | Phải bỏ một trong hai | Khử trùng trong `foreachBatch`, hoặc tính toàn bộ đặc trưng trong `foreachBatch` |
 | Checkpoint của Spark ghi được lên thư mục gắn từ Windows | Job luồng lỗi khi ghi trạng thái | Chuyển checkpoint sang volume của Docker |
 | Laptop đủ RAM cho sáu container cùng lúc | Máy treo khi demo | Tắt Airflow khi không chạy DAG |
 | Cửa sổ 30 giây, bước 5 giây cho đặc trưng đủ tốt | RMSE kém | Đổi kích thước cửa sổ; đây là tham số |
+| Mô hình huấn luyện lại thắng được Mô hình đang dùng trên nhóm kiểm định | Không có lần chạy DAG nào "được nhận" để demo | Huấn luyện phiên bản đầu tiên trên một phần nhỏ nhóm huấn luyện gốc, để lần huấn luyện lại đầu tiên có thêm dữ liệu thật sự |
+| Ngưỡng Sắp hỏng N = 60 và Khoảng an toàn 20 cho lệnh ra đủ sớm mà không báo thừa | Lệnh ra muộn hoặc quá nhiều lệnh sớm | Chỉnh hai tham số sau khi đo ba chỉ số ở Mục 8 |
 | Mô hình GBT chung cho bốn tập đạt RMSE hợp lý | Kết quả kém hơn các bài nghiên cứu | Nêu rõ trong báo cáo; mục tiêu đề tài là đường ống, không phải kỷ lục RMSE |
 | Ý nghĩa vật lý của từng cảm biến | Báo cáo mô tả sai | Đối chiếu bảng trong bài Saxena et al. 2008 (có trong `data/raw/cmapss/`) |
 
@@ -371,4 +385,21 @@ Thiết kế này gần **Lambda**: có đường nóng cho kết quả tức th
 
 Không gọi là Kappa vì việc huấn luyện đọc từ kho Parquet chứ không phát lại log của Kafka.
 
-Các bài gần nhất với thiết kế này là Canizo et al. 2017 và Teixeira et al. 2024 (Kafka và Spark cho bảo trì dự đoán). Theo phần tóm tắt của hai bài, chúng không đề cập điều phối huấn luyện lại; vòng huấn luyện lại có Cổng kiểm định là điểm có thể nêu là khác biệt. Danh sách đầy đủ ở Mục 3 của file nghiên cứu.
+Các bài gần nhất với thiết kế này là Canizo et al. 2017 và Teixeira et al. 2024 (Kafka và Spark cho bảo trì dự đoán). Theo phần tóm tắt của hai bài, chúng không đề cập điều phối huấn luyện lại; vòng huấn luyện lại có Cổng kiểm định là điểm có thể nêu là khác biệt. Cả hai bài phải được đọc toàn văn trước khi trích trong báo cáo.
+
+## 15. Thuật ngữ
+
+| Thuật ngữ | Nghĩa |
+|---|---|
+| **Máy** | Một động cơ được theo dõi riêng, có vòng đời từ lúc bắt đầu chạy đến lúc hỏng |
+| **Máy ảo** | Một Máy tạo ra bằng cách nhân bản vòng đời của một máy trong bộ dữ liệu gốc để tăng lưu lượng giả lập |
+| **Chu kỳ** | Đơn vị thời gian vận hành của một Máy; mỗi Chu kỳ sinh đúng một Bản tin |
+| **Bản tin** | Tập số đo của tất cả cảm biến trên một Máy tại một Chu kỳ |
+| **Điều kiện vận hành** | Một trong sáu chế độ hoạt động của Máy khi phát một Bản tin; số đo chỉ so sánh được trong cùng một điều kiện |
+| **Lỗi chèn** | Sai lệch cố ý đưa vào luồng giả lập: giá trị sai, Bản tin mất, đến trễ hoặc trùng |
+| **RUL** | Số Chu kỳ còn lại trước khi một Máy hỏng |
+| **Sắp hỏng** | Trạng thái của một Máy khi được dự đoán sẽ hỏng trong N Chu kỳ tới |
+| **Mô hình đang dùng** | Phiên bản mô hình hiện dùng để dự đoán trên luồng; chỉ bị thay khi ứng viên vượt qua Cổng kiểm định |
+| **Cổng kiểm định** | Phép so sánh mô hình vừa huấn luyện lại với Mô hình đang dùng trên cùng nhóm kiểm định, quyết định có thay hay không |
+| **Lệnh bảo trì** | Đề xuất bảo trì cho một Máy Sắp hỏng, gồm RUL dự đoán và thời điểm đề xuất bảo trì |
+| **Khoảng an toàn** | Số Chu kỳ trừ bớt khỏi RUL dự đoán khi tính thời điểm đề xuất của Lệnh bảo trì |

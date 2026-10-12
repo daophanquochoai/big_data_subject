@@ -76,8 +76,8 @@ Mục đích: lộ ra mọi vấn đề về phiên bản và ghép nối trư�
 | Việc | Ai | Xong khi |
 |---|---|---|
 | Khởi tạo git, thêm `.gitignore` cho `data/` và `models/` | A | Cả nhóm clone và đẩy mã được |
-| Build image và dựng năm dịch vụ bằng bản nháp compose có sẵn | A | `docker compose up -d` xong, cả năm dịch vụ sống sau 5 phút |
-| Chạy `src/spike_foreachbatch.py`: gửi 10 Bản tin thử vào Kafka, chấm điểm bằng mô hình giả, ghi Postgres | A | Bảng trong Postgres có đúng 10 dòng |
+| Viết `docker-compose.yml` và `docker/Dockerfile`, build image, dựng năm dịch vụ | A | `docker compose up -d` xong, cả năm dịch vụ sống sau 5 phút |
+| Viết một mã thử: gửi 10 Bản tin vào Kafka, chấm điểm bằng mô hình giả trong `foreachBatch`, ghi Postgres | A | Bảng trong Postgres có đúng 10 dòng |
 | Thử khử trùng rồi gom cửa sổ trượt trên luồng ở chế độ append | A | Truy vấn chạy và phát kết quả, hoặc biết chắc là không được |
 | Thử một DAG một bước gọi `spark-submit` | B | DAG chạy xanh trên giao diện Airflow |
 | Ghi lại lượng RAM thực dùng khi cả năm dịch vụ chạy | B | Có con số; quyết định Airflow bật thường trực hay chỉ bật khi cần |
@@ -112,14 +112,16 @@ Trong giai đoạn này A cần lược đồ Bản tin (đã chốt ở giai đ
 
 | Việc | Xong khi |
 |---|---|
-| `prepare_data.py`: chia Máy train thành nhóm huấn luyện gốc (80%) và nhóm phát lại (20%), cố định hạt giống ngẫu nhiên; xuất danh sách cho nhánh A | Hai nhóm không có Máy chung; chạy lại cho cùng kết quả |
+| `prepare_data.py`: chia Máy train thành nhóm huấn luyện gốc (70%), nhóm kiểm định (10%) và nhóm phát lại (20%), cố định hạt giống ngẫu nhiên; xuất danh sách nhóm phát lại cho nhánh A | Ba nhóm không có Máy chung; chạy lại cho cùng kết quả |
 | Suy ra Điều kiện vận hành; tính và lưu bảng thống kê chuẩn hóa | Bảng có đúng 6 × 16 ô; sau chuẩn hóa, trung bình mỗi cảm biến trong mỗi điều kiện xấp xỉ 0 |
 | `features.py`: cửa sổ trượt 30 giây bước 5 giây, trung bình và độ lệch chuẩn, tuổi Máy, số Bản tin | Kiểm thử trên một Máy nhỏ dựng tay cho đúng giá trị tính tay |
-| `labels.py`: RUL chặn ở 125, nhãn Sắp hỏng với N = 30 | Kiểm thử: Bản tin cuối có RUL = 0 |
+| `labels.py`: RUL chặn ở 125, nhãn Sắp hỏng với N = 60 | Kiểm thử: Bản tin cuối có RUL = 0 |
 | `train.py`: huấn luyện `GBTRegressor` và `GBTClassifier`, lưu thành phiên bản đầu tiên, tạo `current.json` | Thư mục mô hình đúng cấu trúc ở Mục 9 của tài liệu kiến trúc |
-| `validate.py`: đo trên tập test chính thức | Có RMSE gộp và riêng từng tập con, có precision/recall |
+| `validate.py`: Cổng kiểm định, đo trên nhóm kiểm định | In RMSE và F1 của ứng viên và của Mô hình đang dùng, cùng quyết định nhận hay không |
+| Đo để báo cáo trên tập test chính thức (bỏ ngưỡng 20 Bản tin mỗi cửa sổ, vì hai Máy của FD004 chỉ dài 19 Chu kỳ) | Cả 707 Máy có dự đoán; có RMSE gộp và riêng từng tập con, có precision/recall |
+| Dịch vụ `init` trong compose: chạy `prepare_data.py` và `train.py` nếu chưa có `current.json`; `spark` và `simulator` chờ nó xong | Xóa `models/` rồi `docker compose up`: hệ thống tự có phiên bản đầu tiên |
 
-Tiêu chí nghiệm thu: RMSE trên FD001 nằm trong khoảng hợp lý so với các bài nghiên cứu dùng mô hình cây (đối chiếu với file nghiên cứu); nếu lệch xa, kiểm tra bước chuẩn hóa trước tiên.
+Tiêu chí nghiệm thu: RMSE trên FD001 nằm trong khoảng hợp lý so với các bài nghiên cứu dùng mô hình cây; nếu lệch xa, kiểm tra bước chuẩn hóa trước tiên.
 
 Rủi ro: đặc trưng lúc huấn luyện và lúc chạy luồng lệch nhau. Cách phòng: chỉ có một hàm trong `features.py`, nhận DataFrame tĩnh hoặc luồng; kiểm thử chạy hàm đó trên cùng dữ liệu ở hai chế độ và so kết quả.
 
@@ -131,7 +133,7 @@ Nếu trễ, cắt theo thứ tự: bỏ tinh chỉnh tham số GBT; bỏ đo ri
 
 | Bước | Việc | Xong khi |
 |---|---|---|
-| 1 | Truy vấn lưu kho: đọc Kafka, làm sạch, ghi Parquet | Số Bản tin trong kho khớp số đã phát trừ số bị lọc theo nhật ký |
+| 1 | Truy vấn lưu kho: đọc Kafka, làm sạch, ghi Parquet mỗi phút một lô | Số Bản tin trong kho khớp số đã phát trừ số bị lọc theo nhật ký |
 | 2 | Truy vấn sự kiện hỏng: ghi kho và Postgres | Bảng `failures` tăng đều khi bộ phát lại chạy |
 | 3 | Truy vấn chấm điểm: chuẩn hóa, cửa sổ trượt, nạp mô hình, ghi `predictions` | Mỗi Máy ảo có một dự đoán mỗi 5 giây |
 | 4 | Lệnh bảo trì theo quy tắc ở Mục 8 của tài liệu kiến trúc; nạp lại mô hình khi `current.json` đổi | Một Máy ảo gần hỏng thì có đúng một Lệnh bảo trì; đổi `current.json` bằng tay thì cột phiên bản trong `predictions` đổi theo |
@@ -145,9 +147,10 @@ Tiêu chí nghiệm thu: chạy liên tục 30 phút ở 500 events/giây không
 
 | Việc | Xong khi |
 |---|---|
-| Bước `build_training_set`: ghép `readings` với `failures` trong kho, gán nhãn cho Máy đã hỏng, gộp với nhóm huấn luyện gốc | Số Máy trong tập huấn luyện = nhóm gốc + số Máy ảo đã hỏng |
+| Bước `build_training_set`: ghép `readings` với `failures` trong kho, lấy tối đa 500 Máy hỏng gần nhất, gán nhãn, gộp với nhóm huấn luyện gốc | Số Máy trong tập huấn luyện = nhóm gốc + min(500, số Máy ảo đã hỏng); không có Máy nào của nhóm kiểm định |
 | Bước `train`, `validate` gọi lại mã của giai đoạn 2 | Ghi một dòng vào `model_validation` |
-| Bước `branch`, `promote`, `keep_current` | `current.json` chỉ đổi khi ứng viên tốt hơn |
+| Bước `branch`, `promote`, `keep_current` | `current.json` chỉ đổi khi ứng viên có RMSE thấp hơn và F1 không thấp hơn trên nhóm kiểm định |
+| Tạo một lần chạy được nhận: thử xem ứng viên có thắng không; nếu không, huấn luyện phiên bản đầu tiên trên một phần nhỏ nhóm gốc | Có một dòng "được nhận" trong `model_validation`, lặp lại được |
 | Tạo một lần chạy bị từ chối có chủ ý (ví dụ huấn luyện trên rất ít dữ liệu) | Có một dòng "không nhận" trong `model_validation` |
 
 Tiêu chí nghiệm thu: điều kiện hoàn thành số 4 ở Mục 1.
@@ -183,7 +186,7 @@ Mỗi phép đo chạy 3 lần, báo trung vị, ghi kèm cỡ dữ liệu và c
 | Gắn tag `final` cho repo | A | Tag có trên remote |
 | README hướng dẫn dựng lại | B | Một thành viên làm theo README trên máy khác được |
 
-Lưu ý cho báo cáo: trong file nghiên cứu, 25 bài đánh dấu `[M]` mới chỉ được kiểm tra thông tin thư mục. Phải đọc lại trước khi trích.
+Lưu ý cho báo cáo: mọi bài nghiên cứu phải được đọc toàn văn trước khi trích; số liệu thực nghiệm chỉ lấy từ lần chạy thật của nhóm.
 
 ## 6. Thứ tự cắt giảm khi trễ
 
