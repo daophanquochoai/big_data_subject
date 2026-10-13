@@ -23,6 +23,35 @@ def dataset(readings, stats):
     return features.join(labels(readings).withColumnRenamed("cycle", "age"), ["machine_id", "age"])
 
 
+def group_dataset(spark, group):
+    """Đặc trưng và nhãn của một nhóm Máy: "train" hoặc "validation"."""
+    with open(f"{NORM_DIR}/groups.json") as f:
+        machines = json.load(f)[group]
+    with open(f"{NORM_DIR}/stats.json") as f:
+        stats = spark.createDataFrame(json.load(f))
+    return dataset(read_train(spark).where(F.col("machine_id").isin(machines)), stats)
+
+
+def measure(version, data):
+    """Số đo của một phiên bản trên data, bằng mô hình nạp từ đĩa."""
+    vdir = f"{MODELS_DIR}/{version}"
+    scored = PipelineModel.load(f"{vdir}/failing").transform(PipelineModel.load(f"{vdir}/rul").transform(data))
+    hit, flagged = F.col("failing") == 1, F.col("failing_pred") == 1
+    m = scored.agg(
+        F.sqrt(F.avg((F.col("rul_pred") - F.col("rul")) ** 2)).alias("rmse"),
+        F.sum((hit & flagged).cast("int")).alias("tp"),
+        F.sum((~hit & flagged).cast("int")).alias("fp"),
+        F.sum((hit & ~flagged).cast("int")).alias("fn"),
+    ).first()
+    # Mô hình không báo Máy nào Sắp hỏng thì precision, recall và F1 đều tính là 0.
+    return {
+        "rul_rmse": m.rmse,
+        "failing_precision": m.tp / (m.tp + m.fp) if m.tp + m.fp else 0.0,
+        "failing_recall": m.tp / (m.tp + m.fn) if m.tp + m.fn else 0.0,
+        "failing_f1": 2 * m.tp / (2 * m.tp + m.fp + m.fn) if m.tp else 0.0,
+    }
+
+
 def pipeline(name, estimator):
     # Tên cột riêng cho từng mô hình để job luồng áp nối tiếp cả hai lên cùng một bảng.
     return Pipeline(stages=[VectorAssembler(inputCols=FEATURES, outputCol=f"{name}_features"), estimator])
@@ -30,14 +59,8 @@ def pipeline(name, estimator):
 
 if __name__ == "__main__":
     spark = spark_session("train")
-    with open(f"{NORM_DIR}/groups.json") as f:
-        groups = json.load(f)
-    with open(f"{NORM_DIR}/stats.json") as f:
-        stats = spark.createDataFrame(json.load(f))
-
-    readings = read_train(spark)
-    train = dataset(readings.where(F.col("machine_id").isin(groups["train"])), stats).cache()
-    val = dataset(readings.where(F.col("machine_id").isin(groups["validation"])), stats).cache()
+    train = group_dataset(spark, "train").cache()
+    val = group_dataset(spark, "validation").cache()
 
     rul = pipeline("rul", GBTRegressor(
         featuresCol="rul_features", labelCol="rul", predictionCol="rul_pred", **PARAMS)).fit(train)
@@ -49,30 +72,18 @@ if __name__ == "__main__":
     vdir = f"{MODELS_DIR}/{version}"
     rul.save(f"{vdir}/rul")
     failing.save(f"{vdir}/failing")
-    # Đo bằng mô hình nạp lại từ đĩa: nếu lưu hoặc nạp hỏng thì job dừng ở đây.
-    scored = PipelineModel.load(f"{vdir}/failing").transform(PipelineModel.load(f"{vdir}/rul").transform(val))
-
+    # measure() nạp lại mô hình từ đĩa: nếu lưu hoặc nạp hỏng thì job dừng ở đây.
+    measured = measure(version, val)
     mean_rul = train.agg(F.avg("rul")).first()[0]
-    hit, flagged = F.col("failing") == 1, F.col("failing_pred") == 1
-    m = scored.agg(
-        F.sqrt(F.avg((F.col("rul_pred") - F.col("rul")) ** 2)).alias("rmse"),
-        F.sqrt(F.avg((F.lit(mean_rul) - F.col("rul")) ** 2)).alias("baseline"),
-        F.sum((hit & flagged).cast("int")).alias("tp"),
-        F.sum((~hit & flagged).cast("int")).alias("fp"),
-        F.sum((hit & ~flagged).cast("int")).alias("fn"),
-    ).first()
-    precision, recall = m.tp / (m.tp + m.fp), m.tp / (m.tp + m.fn)
+    baseline = val.agg(F.sqrt(F.avg((F.lit(mean_rul) - F.col("rul")) ** 2))).first()[0]
 
     metrics = {
         "version": version,
         "measured_on": "nhóm kiểm định",
-        "rul_rmse": m.rmse,
-        "rul_rmse_constant_baseline": m.baseline,
-        "failing_precision": precision,
-        "failing_recall": recall,
-        "failing_f1": 2 * precision * recall / (precision + recall),
-        "train": {"machines": len(groups["train"]), "windows": train.count()},
-        "validation": {"machines": len(groups["validation"]), "windows": val.count()},
+        **measured,
+        "rul_rmse_constant_baseline": baseline,
+        "train": {"machines": train.select("machine_id").distinct().count(), "windows": train.count()},
+        "validation": {"machines": val.select("machine_id").distinct().count(), "windows": val.count()},
         "params": PARAMS,
         "labels": {"rul_cap": RUL_CAP, "failing_within": FAILING_WITHIN},
         "windows": {"window": WINDOW, "slide": SLIDE, "min_readings": MIN_READINGS},
@@ -82,7 +93,7 @@ if __name__ == "__main__":
     with open(f"{vdir}/metrics.json", "w", encoding="utf-8") as f:
         json.dump(metrics, f, indent=1, ensure_ascii=False)
     print(json.dumps(metrics, indent=1, ensure_ascii=False))
-    assert m.rmse < m.baseline, "mô hình hồi quy không hơn dự đoán hằng số; kiểm tra bước chuẩn hóa"
+    assert measured["rul_rmse"] < baseline, "mô hình hồi quy không hơn dự đoán hằng số; kiểm tra bước chuẩn hóa"
 
     # Chỉ tạo con trỏ cho phiên bản đầu tiên; thay Mô hình đang dùng là việc của Cổng kiểm định.
     current = f"{MODELS_DIR}/current.json"

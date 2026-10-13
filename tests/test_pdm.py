@@ -3,6 +3,7 @@ from pyspark.sql import functions as F
 
 from pdm import spark_session
 from pdm.features import normalize, window_features
+from pdm.gate import accepts
 from pdm.labels import labels
 from pdm.schema import SENSORS
 
@@ -90,3 +91,18 @@ def test_failing_label_flips_at_60_cycles_left(rul_by_cycle):
 def test_sixteen_informative_sensors():
     assert len(SENSORS) == 16
     assert not {"s1", "s5", "s16", "s18", "s19"} & set(SENSORS)
+
+
+CURRENT = {"rul_rmse": 18.0, "failing_f1": 0.86}
+
+
+def test_gate_accepts_lower_rmse_with_f1_not_lower():
+    assert accepts({"rul_rmse": 17.9, "failing_f1": 0.86}, CURRENT)
+
+
+def test_gate_rejects_candidate_that_is_only_equal():
+    assert not accepts(dict(CURRENT), CURRENT)
+
+
+def test_gate_rejects_lower_rmse_when_f1_drops():
+    assert not accepts({"rul_rmse": 15.0, "failing_f1": 0.85}, CURRENT)
