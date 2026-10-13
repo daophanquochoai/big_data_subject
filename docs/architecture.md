@@ -400,6 +400,7 @@ Các bài gần nhất với thiết kế này là Canizo et al. 2017 và Teixei
 | **RUL** | Số Chu kỳ còn lại trước khi một Máy hỏng |
 | **Sắp hỏng** | Trạng thái của một Máy khi được dự đoán sẽ hỏng trong N Chu kỳ tới |
 | **Mô hình đang dùng** | Phiên bản mô hình hiện dùng để dự đoán trên luồng; chỉ bị thay khi ứng viên vượt qua Cổng kiểm định |
+| **Thư mục mô hình** | Nơi lưu các phiên bản mô hình đã huấn luyện và con trỏ tới Mô hình đang dùng; không chứa mã huấn luyện |
 | **Cổng kiểm định** | Phép so sánh mô hình vừa huấn luyện lại với Mô hình đang dùng trên cùng nhóm kiểm định, quyết định có thay hay không |
 | **Lệnh bảo trì** | Đề xuất bảo trì cho một Máy Sắp hỏng, gồm RUL dự đoán và thời điểm đề xuất bảo trì |
 | **Khoảng an toàn** | Số Chu kỳ trừ bớt khỏi RUL dự đoán khi tính thời điểm đề xuất của Lệnh bảo trì |
