@@ -2,10 +2,10 @@ import pytest
 from pyspark.sql import functions as F
 
 from pdm import spark_session
-from pdm.features import normalize, window_features
+from pdm.features import FEATURES, normalize, window_features
 from pdm.gate import accepts
 from pdm.labels import labels
-from pdm.schema import SENSORS
+from pdm.schema import MESSAGE_SCHEMA, SENSORS
 
 
 @pytest.fixture(scope="session")
@@ -50,6 +50,32 @@ def test_window_mean_and_std_match_hand_computed_values(spark, stats):
     assert by_age[34].n_readings == 30
     assert by_age[34].s2_mean == pytest.approx(19.5)
     assert by_age[34].s2_std == pytest.approx(8.803408, abs=1e-5)
+
+
+def test_streaming_features_match_static_features_on_closed_windows(spark, stats, tmp_path):
+    # Hai Máy, hai Điều kiện vận hành; Bản tin của "push" muộn hẳn về sau chỉ để đẩy watermark qua mọi cửa sổ khác.
+    rows = [("m1", c, GROUND, 10 + 2 * c) for c in range(1, 41)]
+    rows += [("m2", c, CRUISE, 100 + c * c % 7) for c in range(1, 26)]
+    rows += [("push", 1000, GROUND, 10.0)]
+    readings(spark, rows).write.json(str(tmp_path / "in"))
+    expected = window_features(spark.read.schema(MESSAGE_SCHEMA).json(str(tmp_path / "in")), stats)
+
+    stream = spark.readStream.schema(MESSAGE_SCHEMA).json(str(tmp_path / "in")).withWatermark("event_time", "10 seconds")
+    query = (window_features(stream, stats).writeStream.outputMode("append").format("memory").queryName("closed")
+             .option("checkpointLocation", str(tmp_path / "ckpt")).trigger(availableNow=True).start())
+    query.awaitTermination()
+
+    def by_key(df):
+        return sorted((r.asDict() for r in df.collect()), key=lambda r: (r["machine_id"], r["window_end"]))
+
+    got = by_key(spark.table("closed"))
+    want = by_key(expected.where(F.col("machine_id") != "push"))
+    assert len(want) > 10
+    assert [(r["machine_id"], r["window_end"], r["n_readings"]) for r in got] == \
+           [(r["machine_id"], r["window_end"], r["n_readings"]) for r in want]
+    for g, w in zip(got, want):
+        # Thứ tự cộng dồn có thể khác giữa hai chế độ, nên so số thực gần đúng.
+        assert [g[k] for k in FEATURES] == pytest.approx([w[k] for k in FEATURES])
 
 
 def test_same_raw_value_normalizes_differently_per_operating_condition(spark, stats):

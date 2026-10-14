@@ -2,7 +2,7 @@
 
 Kế hoạch xây hệ thống mô tả trong [`architecture.md`](architecture.md). Kế hoạch xếp theo thứ tự việc, không theo ngày: một lát bắt đầu khi lát trước đã đạt tiêu chí "xong khi".
 
-Trạng thái ngày 14/10/2026: **phần mô hình ngoại tuyến đã chạy; chưa có phần nào của đường nóng.** Chi tiết ở Mục 3.
+Trạng thái ngày 14/10/2026: **lát 1 đã xong: đường chấm điểm tối thiểu chạy thông từ Bộ phát lại tới Grafana trên cụm Spark.** Chi tiết ở Mục 3.
 
 ## 1. Mục tiêu và điều kiện hoàn thành
 
@@ -37,29 +37,30 @@ Dự án coi là xong khi cả tám điều sau đúng:
 
 | Phần | File | Ghi chú |
 |---|---|---|
-| Image Docker | `docker/Dockerfile` | Python 3.12, Java 17, PySpark 4.1.3 |
+| Image Docker | `docker/Dockerfile` | Python 3.12, Java 17, PySpark 4.1.3, thư viện Kafka cho Spark, driver JDBC Postgres, `confluent-kafka` |
+| Toàn bộ hệ thống, một lệnh dựng | `docker-compose.yml`, `docker/postgres/`, `docker/grafana/` | Kafka, Postgres, Grafana, cụm Spark 1 master + 2 worker, `init`, `spark`, `simulator` |
 | Đọc C-MAPSS, lược đồ, 16 cảm biến | `src/pdm/schema.py` | |
-| Điều kiện vận hành, chuẩn hóa, cửa sổ trượt | `src/pdm/features.py` | Một hàm cho cả DataFrame tĩnh và luồng; chế độ luồng chưa chạy thử |
+| Điều kiện vận hành, chuẩn hóa, cửa sổ trượt | `src/pdm/features.py` | Một hàm cho cả DataFrame tĩnh và luồng; chế độ luồng đã kiểm thử và chạy trên cụm |
 | RUL và nhãn Sắp hỏng | `src/pdm/labels.py` | |
 | Quy tắc Cổng kiểm định | `src/pdm/gate.py` | |
 | Chia ba nhóm Máy, bảng thống kê chuẩn hóa | `src/jobs/prepare_data.py` | 496 / 71 / 142 Máy |
-| Huấn luyện hai mô hình GBT | `src/jobs/train.py` | |
+| Huấn luyện hai mô hình GBT | `src/jobs/train.py` | Tham số tỷ lệ nhóm gốc đem học |
+| Bộ phát lại | `src/simulator/replay.py` | 500 Máy ảo, 500 events/giây; chưa có sự kiện hỏng, Lỗi chèn |
+| Job luồng, truy vấn chấm điểm | `src/jobs/stream.py` | Ghi `predictions`; nạp lại mô hình khi con trỏ đổi (chưa thử) |
 | Cổng kiểm định | `src/jobs/validate.py` | Ghi kết quả ra file, chưa ghi Postgres |
-| Kiểm thử mô-đun dùng chung | `tests/test_pdm.py` | |
+| Kiểm thử | `tests/test_pdm.py`, `tests/test_replay.py` | |
 
-Phiên bản `v20261013T1719`, học cả nhóm huấn luyện gốc, đo trên nhóm kiểm định: RMSE 18,7 (dự đoán hằng số: 44,7); precision 0,85, recall 0,87, F1 0,86.
+Đo trên nhóm kiểm định: phiên bản học cả nhóm huấn luyện gốc (`v20261013T1719`) RMSE 18,7, precision 0,85, recall 0,87, F1 0,86; phiên bản học 20% (99 Máy, Mô hình đang dùng hiện tại) RMSE 21,4, precision 0,85, recall 0,84, F1 0,84. Dự đoán hằng số: RMSE 44,9.
 
-Các image `apache/kafka:4.2.2`, `postgres:17`, `grafana/grafana:13.2.3` đã kéo về máy. Lưu và nạp `PipelineModel` trên thư mục gắn từ Windows đã chạy được.
+Số đo của lát 1 (thông lượng, độ trễ, RAM) và kết quả kiểm chứng các rủi ro ghép nối nằm ở Mục 13 của tài liệu kiến trúc.
 
 Mã sẽ thêm:
 
 ```
-docker-compose.yml
-docker/                   khai báo bảng Postgres, nguồn dữ liệu và bảng điều khiển Grafana
 src/pdm/cleaning.py       lọc miền hợp lệ, khử trùng                     (lát 4)
 src/pdm/orders.py         quy tắc sinh Lệnh bảo trì                      (lát 2)
-src/simulator/replay.py   Bộ phát lại                                    (lát 1, 2, 4)
-src/jobs/stream.py        job luồng, ba truy vấn                         (lát 1, 2, 4)
+src/simulator/replay.py   sự kiện hỏng, Lỗi chèn, nhật ký                (lát 2, 4)
+src/jobs/stream.py        truy vấn lưu kho, sự kiện hỏng, Lệnh bảo trì   (lát 2, 4)
 src/jobs/build_training_set.py   ghép kho với nhóm huấn luyện gốc        (lát 3)
 src/jobs/evaluate_test.py        đo trên tập test chính thức             (lát 5)
 dags/retrain_rul.py       DAG huấn luyện lại                             (lát 3)
@@ -78,7 +79,7 @@ dags/retrain_rul.py       DAG huấn luyện lại                             (
 
 Airflow đi trước Lỗi chèn vì nó là chỗ ghép nối chưa kiểm chứng lớn nhất và là phần đề yêu cầu trực tiếp, còn một phần của lát 4 nằm trong danh sách cắt giảm (Mục 5). Hệ quả: trong lát 2 và 3, kho chứa Bản tin chưa qua bước làm sạch; vô hại vì lúc đó Bộ phát lại chưa chèn lỗi.
 
-### Lát 1 — Đường chấm điểm tối thiểu
+### Lát 1 — Đường chấm điểm tối thiểu (xong 14/10/2026)
 
 | Việc | Xong khi |
 |---|---|
@@ -100,7 +101,7 @@ Rủi ro được kiểm chứng ở lát này, và phương án lùi:
 - Bộ phát lại bằng Python đạt 500 events/giây. Nếu không: gửi theo lô mỗi giây; nếu vẫn thiếu, chạy hai tiến trình phát.
 - Tổng RAM vượt sức laptop. Nếu vượt: giảm mỗi worker xuống 1,5 GB; Airflow chỉ bật khi chạy DAG.
 
-Phiên bản `v20261013T1719` hiện có trong `models/` học cả nhóm gốc. Khi `init` chạy được, xóa `models/` để phiên bản đầu tiên là bản học 20%.
+Đã làm: `models/` cũ (gồm `v20261013T1719` học cả nhóm gốc) chuyển sang `data/models_before_slice1/`; `init` dựng lại từ đầu với phiên bản đầu tiên học 20%.
 
 ### Lát 2 — Lệnh bảo trì và kho
 

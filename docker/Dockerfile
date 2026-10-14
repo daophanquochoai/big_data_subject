@@ -5,7 +5,14 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends openjdk-17-jre-headless procps \
  && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir pyspark==4.1.3 numpy pytest
+RUN pip install --no-cache-dir pyspark==4.1.3 numpy pytest confluent-kafka==2.6.1
+
+# Thư viện Kafka cho Structured Streaming và driver JDBC của Postgres nằm sẵn trong jars của Spark,
+# nên driver và executor không tải gì lúc chạy. Chỉ chép các jar Spark chưa có, tránh hai bản của cùng thư viện.
+RUN python -c "from pyspark.sql import SparkSession; SparkSession.builder.master('local[1]').config('spark.jars.packages', 'org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.3,org.postgresql:postgresql:42.7.4').getOrCreate().stop()" \
+ && cp /root/.ivy2*/jars/*kafka*.jar /root/.ivy2*/jars/*commons-pool2-*.jar /root/.ivy2*/jars/*postgresql-*.jar \
+       /usr/local/lib/python3.12/site-packages/pyspark/jars/ \
+ && rm -rf /root/.ivy2*
 
 ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app

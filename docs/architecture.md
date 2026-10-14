@@ -2,7 +2,7 @@
 
 Đề tài 9 trong `De tai chi tiet.pdf`. Tài liệu này mô tả hệ thống sẽ xây, lý do của từng lựa chọn, và những điểm chưa kiểm chứng. Thuật ngữ in đậm lần đầu (Máy, Bản tin, Chu kỳ, RUL...) được định nghĩa ở Mục 15. Kế hoạch triển khai nằm trong [`plan.md`](plan.md).
 
-Trạng thái: **phần mô hình ngoại tuyến (Mục 6.2, 7 và Cổng kiểm định) đã chạy trên dữ liệu thật; đường nóng và Airflow còn là thiết kế.** Mục 13 liệt kê những gì còn là giả định.
+Trạng thái: **phần mô hình ngoại tuyến (Mục 6.2, 7 và Cổng kiểm định) và đường chấm điểm tối thiểu (Bộ phát lại → Kafka → job luồng trên cụm Spark → Postgres → Grafana) đã chạy trên dữ liệu thật; Lệnh bảo trì, kho, Lỗi chèn và Airflow còn là thiết kế.** Mục 13 liệt kê những gì còn là giả định.
 
 ## 1. Bài toán và phạm vi
 
@@ -354,7 +354,7 @@ Toàn bộ chạy bằng Docker Compose trên một laptop Windows 11 khoảng 1
 Ba lựa chọn triển khai và lý do:
 
 - **Một image riêng dùng chung cho master, worker, `spark`, `airflow`, `simulator`, `init`**: Airflow 3.3.2 cộng Java và PySpark 4.1.3. Driver và executor chắc chắn cùng phiên bản Spark và Python, mô hình do Airflow lưu và mô hình do job luồng nạp cũng vậy, và Airflow gọi `spark-submit` trực tiếp không cần thêm thư viện kết nối.
-- **Cụm Spark standalone chạy thường trực: một master, hai worker.** Job luồng và job huấn luyện lại đều chạy trên cụm này, để hệ thống thật sự phân tán phép tính qua nhiều tiến trình và shuffle đi qua mạng, dù tất cả nằm trên một laptop. Cái giá là thêm RAM so với `local[*]` (ước tính 4–5 GB, lát 1 đo thật).
+- **Cụm Spark standalone chạy thường trực: một master, hai worker.** Job luồng và job huấn luyện lại đều chạy trên cụm này, để hệ thống thật sự phân tán phép tính qua nhiều tiến trình và shuffle đi qua mạng, dù tất cả nằm trên một laptop. Cái giá là thêm RAM so với `local[*]`: master và hai worker cùng executor chiếm khoảng 3,7 GB (số đo ở Mục 13).
 - **Job luồng bị giới hạn 2 trong 4 core của cụm.** Trên cụm standalone, ứng dụng đầu tiên mặc định chiếm hết core; không đặt trần thì job luồng chạy suốt sẽ làm job huấn luyện lại chờ mãi. Hai core còn lại dành cho đường lạnh.
 - **Airflow chế độ `standalone`** (một container) thay cho bộ triển khai đầy đủ có Celery và Redis, để tiết kiệm RAM.
 
@@ -365,16 +365,44 @@ Thư mục dùng chung, gắn cùng đường dẫn vào mọi container Spark: 
 | Điều chưa kiểm chứng | Ảnh hưởng nếu sai | Phương án lùi |
 |---|---|---|
 | Bộ phiên bản Spark 4.1.3, Kafka 4.2, Airflow 3.3.2 chạy được với nhau; tag image của Airflow tồn tại (ba image Kafka, Postgres, Grafana đã kéo về được) | Lát 1 hoặc lát 3 kéo dài | Hạ từng thành phần xuống bản vá trước đó |
-| Áp `PipelineModel` trong `foreachBatch` trên dữ liệu luồng | Không chấm điểm được trên luồng | Tài liệu Spark bảo đảm `foreachBatch` nhận DataFrame tĩnh, nên rủi ro thấp; lát 1 của kế hoạch xác nhận, lần này trên cụm |
 | Khử trùng lặp rồi gom cửa sổ (hai phép có trạng thái nối tiếp) chạy được ở chế độ append | Phải bỏ một trong hai | Khử trùng trong `foreachBatch`, hoặc tính toàn bộ đặc trưng trong `foreachBatch` |
-| Master và worker khởi động được từ PySpark cài bằng pip trong image của dự án | Không dựng được cụm | Dùng image `apache/spark` cùng bản cho master và worker |
-| Executor trên worker đọc được mô hình và ghi được checkpoint, kho qua thư mục và volume gắn chung | Job luồng lỗi khi chấm điểm hoặc ghi trạng thái | Kiểm tra đường dẫn gắn giống nhau ở mọi container; chuyển kho sang volume của Docker |
-| Laptop đủ RAM cho mười container cùng lúc (ước tính 9–10 GB, chưa đo) | Máy treo khi demo | Giảm mỗi worker xuống 1,5 GB; tắt Airflow khi không chạy DAG |
+| Executor ghi được kho Parquet qua thư mục gắn từ Windows (đọc mô hình qua thư mục này đã chạy ở lát 1) | Truy vấn lưu kho lỗi | Chuyển kho sang volume của Docker |
+| Còn đủ RAM cho Airflow (đo ở lát 1: còn khoảng 1,4 GB trong giới hạn mặc định của Docker) | Máy treo khi chạy DAG | Nâng giới hạn RAM của WSL lên 10 GB; hoặc chỉ bật Airflow khi chạy DAG; hoặc giảm mỗi worker xuống 1,5 GB |
 | Cửa sổ 30 giây, bước 5 giây cho đặc trưng đủ tốt | RMSE kém | Đổi kích thước cửa sổ; đây là tham số |
 | Mô hình huấn luyện lại thắng được Mô hình đang dùng trên nhóm kiểm định | Không có lần chạy DAG nào "được nhận" để demo | Phiên bản đầu tiên đã chỉ học 20% nhóm huấn luyện gốc (Mục 4); nếu vẫn không thắng rõ thì hạ tỷ lệ này |
 | Ngưỡng Sắp hỏng N = 60 và Khoảng an toàn 20 cho lệnh ra đủ sớm mà không báo thừa | Lệnh ra muộn hoặc quá nhiều lệnh sớm | Chỉnh hai tham số sau khi đo ba chỉ số ở Mục 8 |
 | Mô hình GBT chung cho bốn tập đạt RMSE hợp lý | Kết quả kém hơn các bài nghiên cứu | Nêu rõ trong báo cáo; mục tiêu đề tài là đường ống, không phải kỷ lục RMSE |
 | Ý nghĩa vật lý của từng cảm biến | Báo cáo mô tả sai | Đối chiếu bảng trong bài Saxena et al. 2008 (có trong `data/raw/cmapss/`) |
+
+**Đã kiểm chứng ở lát 1** (14/10/2026, laptop Windows 11 16 GB, Docker Desktop trên WSL2 được 7,67 GB và 12 CPU; 500 Máy ảo):
+
+| Điều đã kiểm chứng | Kết quả |
+|---|---|
+| Kafka 4.2.2, Spark 4.1.3, Postgres 17, Grafana 13.2.3 chạy được với nhau | Được. Image dự án có sẵn `spark-sql-kafka-0-10` 4.1.3 (kéo theo `kafka-clients` 3.9.1, `commons-pool2`) và driver JDBC Postgres 42.7.4; job không tải gì lúc chạy |
+| Master và worker khởi động từ PySpark cài bằng pip | Được, bằng `spark-class` của gói pip; không cần image `apache/spark`. Driver và executor dùng chung một image nên cùng bản Python và Spark |
+| Áp `PipelineModel` trong `foreachBatch` trên cụm, mô hình đọc từ thư mục gắn chung | Được; mỗi lô khoảng 480 cửa sổ (một lô mỗi 5 giây) |
+| Hàm đặc trưng dùng chung chạy trên luồng ở chế độ append có watermark | Được; kiểm thử tự động so với chế độ tĩnh cho cùng các dòng đặc trưng |
+| Checkpoint trên volume của Docker, executor ghi trạng thái vào đó | Được; `docker compose stop` rồi `up`: job đọc tiếp từ checkpoint, phút đầu sau khi bật lại trễ tới 90 giây vì xử lý phần tồn đọng, sau đó về mức thường |
+| Bộ phát lại bằng Python đạt 500 events/giây | Được, một tiến trình: 500 ± 20 events/giây được Kafka xác nhận mỗi 10 giây. Lúc đầu gọi `flush()` mỗi nhịp thì 4 nhịp trong 10 phút kéo dài 1,2–1,8 giây vì chờ broker; chuyển sang gửi không chờ xác nhận thì không còn nhịp trễ |
+| Mỗi Máy ảo một dự đoán mỗi 5 giây | Khoảng 5.750 dự đoán mỗi phút (500 × 12 = 6.000, trừ Máy ảo mới sinh chưa đủ 20 Bản tin) |
+| Độ trễ đầu-cuối (`written_at − window_end`) | Ổn định 21,5–22 giây trung bình mỗi phút, không tăng dần. Cao hơn mức 10–15 giây ước tính ở Mục 6.4 vì cộng thêm chu kỳ kích hoạt 5 giây và thời gian xử lý lô |
+| RUL dự đoán nằm trong miền nhãn | Không: GBT cho ra từ −16 đến 153. Job luồng kẹp về [0, 125] trước khi ghi |
+
+RAM đo bằng `docker stats` khi chạy ổn định (trung vị 3 lần đo cách nhau 20 giây):
+
+| Container | RAM |
+|---|---|
+| `spark-worker-1` (kèm một executor) | 1,74 GB |
+| `spark-worker-2` (kèm một executor) | 1,74 GB |
+| `spark` (driver của job luồng) | 1,44 GB |
+| `kafka` | 0,50 GB |
+| `grafana` | 0,42 GB |
+| `spark-master` | 0,22 GB |
+| `simulator` | 0,09 GB |
+| `postgres` | 0,06 GB |
+| **Tổng** | **6,2 GB** trên 7,67 GB Docker được cấp |
+
+Kết luận cho lát 3: Airflow `standalone` (ước tính 1–1,5 GB) cộng một driver huấn luyện lại (tới 2 GB) không vừa phần còn lại. Hoặc nâng giới hạn của WSL (`memory=10GB` trong `.wslconfig`; laptop có 16 GB), hoặc chỉ bật Airflow khi chạy DAG.
 
 Rủi ro về cách hiểu đề, cần hỏi giảng viên:
 

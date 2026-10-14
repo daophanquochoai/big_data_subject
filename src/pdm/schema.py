@@ -13,6 +13,10 @@ ALL_SENSORS = [f"s{i}" for i in range(1, 22)]
 # Cảm biến 1, 5, 16, 18, 19 là hằng số trong hầu hết Điều kiện vận hành.
 SENSORS = [f"s{i}" for i in (2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 20, 21)]
 
+# Bản tin JSON trên topic sensor.raw (Mục 5 của tài liệu kiến trúc).
+MESSAGE_SCHEMA = "machine_id STRING, cycle INT, event_time TIMESTAMP, " + ", ".join(
+    f"{c} DOUBLE" for c in SETTINGS + ALL_SENSORS)
+
 
 def read_train(spark, subsets=SUBSETS, raw_dir=RAW_DIR):
     """Bản tin của các Máy train, cùng dạng với Bản tin trên luồng.
