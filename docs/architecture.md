@@ -383,7 +383,7 @@ Thư mục dùng chung, gắn cùng đường dẫn vào mọi container Spark: 
 | Áp `PipelineModel` trong `foreachBatch` trên cụm, mô hình đọc từ thư mục gắn chung | Được; mỗi lô khoảng 480 cửa sổ (một lô mỗi 5 giây) |
 | Hàm đặc trưng dùng chung chạy trên luồng ở chế độ append có watermark | Được; kiểm thử tự động so với chế độ tĩnh cho cùng các dòng đặc trưng |
 | Checkpoint trên volume của Docker, executor ghi trạng thái vào đó | Được; `docker compose stop` rồi `up`: job đọc tiếp từ checkpoint, phút đầu sau khi bật lại trễ tới 90 giây vì xử lý phần tồn đọng, sau đó về mức thường |
-| Bộ phát lại bằng Python đạt 500 events/giây | Được, một tiến trình: 500 ± 20 events/giây được Kafka xác nhận mỗi 10 giây. Lúc đầu gọi `flush()` mỗi nhịp thì 4 nhịp trong 10 phút kéo dài 1,2–1,8 giây vì chờ broker; chuyển sang gửi không chờ xác nhận thì không còn nhịp trễ |
+| Bộ phát lại bằng Python đạt 500 events/giây | Được, một tiến trình: 500 ± 20 events/giây được Kafka xác nhận mỗi 10 giây. Lúc đầu gọi `flush()` mỗi nhịp thì 4 nhịp trong 10 phút kéo dài 1,2–1,8 giây vì chờ broker; chuyển sang gửi không chờ xác nhận thì còn 0 và 1 nhịp trễ (1,4 giây) ở hai lần chạy 5 và 10 phút, chưa rõ nguyên nhân; thông lượng trung bình vẫn 500 |
 | Mỗi Máy ảo một dự đoán mỗi 5 giây | Khoảng 5.750 dự đoán mỗi phút (500 × 12 = 6.000, trừ Máy ảo mới sinh chưa đủ 20 Bản tin) |
 | Độ trễ đầu-cuối (`written_at − window_end`) | Ổn định 21,5–22 giây trung bình mỗi phút, không tăng dần. Cao hơn mức 10–15 giây ước tính ở Mục 6.4 vì cộng thêm chu kỳ kích hoạt 5 giây và thời gian xử lý lô |
 | RUL dự đoán nằm trong miền nhãn | Không: GBT cho ra từ −16 đến 153. Job luồng kẹp về [0, 125] trước khi ghi |
