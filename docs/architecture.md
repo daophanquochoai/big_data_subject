@@ -2,7 +2,7 @@
 
 Đề tài 9 trong `De tai chi tiet.pdf`. Tài liệu này mô tả hệ thống sẽ xây, lý do của từng lựa chọn, và những điểm chưa kiểm chứng. Thuật ngữ in đậm lần đầu (Máy, Bản tin, Chu kỳ, RUL...) được định nghĩa ở Mục 15. Kế hoạch triển khai nằm trong [`plan.md`](plan.md).
 
-Trạng thái: **bản thiết kế, chưa có phần nào được chạy thử.** Mục 13 liệt kê những gì còn là giả định.
+Trạng thái: **phần mô hình ngoại tuyến (Mục 6.2, 7 và Cổng kiểm định) đã chạy trên dữ liệu thật; đường nóng và Airflow còn là thiết kế.** Mục 13 liệt kê những gì còn là giả định.
 
 ## 1. Bài toán và phạm vi
 
@@ -21,7 +21,7 @@ Ngoài phạm vi (cố ý không làm):
 
 - Thiết bị cảm biến thật. Luồng IoT là giả lập.
 - Tối ưu lịch bảo trì có ràng buộc (số đội thợ, chi phí dừng máy).
-- Cụm Spark nhiều máy, HDFS, bảo mật, chịu lỗi của broker. Hệ thống chạy trên một laptop.
+- Cụm trên nhiều máy vật lý, HDFS, bảo mật, chịu lỗi của broker. Hệ thống chạy trên một laptop; cụm Spark gồm nhiều container trên laptop đó (Mục 12).
 - Random Forest và so sánh nhiều mô hình. Chỉ làm nếu còn thời gian.
 
 ## 2. Dữ liệu nguồn: NASA C-MAPSS
@@ -101,6 +101,8 @@ Một chương trình Python chạy trong container, đóng vai toàn bộ nhà 
 | Tập test chính thức | 707 Máy + file RUL | Chỉ đo để báo cáo; không dùng để huấn luyện hay để chọn mô hình |
 
 Cổng kiểm định không dùng tập test chính thức: nếu dùng nó để chọn mô hình thì RMSE báo cáo trên chính tập đó không còn khách quan và không so được với các bài nghiên cứu.
+
+**Phiên bản đầu tiên cố ý học ít.** Mô hình đầu tiên chỉ học 20% nhóm huấn luyện gốc (khoảng 100 Máy; tỷ lệ là tham số), còn bảng thống kê chuẩn hóa vẫn tính từ cả nhóm. Lần huấn luyện lại đầu tiên dùng cả nhóm gốc cộng các Máy ảo đã hỏng, nên vượt Cổng kiểm định một cách chắc chắn thay vì may rủi. Nó mô phỏng một hệ thống khởi động với ít dữ liệu rồi tự tốt lên. Số đo trên tập test chính thức lấy từ một phiên bản học cả nhóm gốc.
 
 Nhóm phát lại lấy từ tập train vì các Máy này chạy tới lúc hỏng, nên kiểm tra được Lệnh bảo trì có ra trước khi hỏng hay không.
 
@@ -259,7 +261,7 @@ Khoảng an toàn mặc định là 20 Chu kỳ.
 | `readings/` | Bản tin đã làm sạch, phân vùng theo ngày | Truy vấn lưu kho | DAG huấn luyện lại |
 | `failures/` | Sự kiện Máy hỏng | Truy vấn sự kiện hỏng | DAG huấn luyện lại |
 
-Không dùng HDFS hay Delta Lake: chỉ có một máy, và chỉ có một tiến trình ghi vào mỗi thư mục.
+Không dùng HDFS hay Delta Lake: mọi container Spark gắn cùng một thư mục của laptop ở cùng đường dẫn, và chỉ có một truy vấn ghi vào mỗi thư mục.
 
 **Postgres** (database `pdm`):
 
@@ -339,33 +341,37 @@ Toàn bộ chạy bằng Docker Compose trên một laptop Windows 11 khoảng 1
 |---|---|---|
 | `kafka` | `apache/kafka` 4.2.x | Một broker, KRaft |
 | `postgres` | `postgres` 17 | Hai database: `pdm`, `airflow` |
-| `spark` | Image riêng của dự án | Chạy job luồng, Spark chế độ `local[*]` |
-| `airflow` | Image riêng của dự án | Chế độ `standalone`, gọi `spark-submit` tại chỗ |
+| `spark-master` | Image riêng của dự án | Master của cụm Spark standalone |
+| `spark-worker` × 2 | Image riêng của dự án | Mỗi worker 2 core, 2 GB |
+| `spark` | Image riêng của dự án | Driver của job luồng, gửi lên cụm với `spark.cores.max=2` |
+| `airflow` | Image riêng của dự án | Chế độ `standalone`; driver của các job huấn luyện lại, `spark-submit` lên cụm |
 | `grafana` | `grafana/grafana` 13.2.x | Nguồn dữ liệu Postgres khai báo sẵn |
 | `simulator` | Image riêng của dự án | Bộ phát lại |
-| `init` | Image riêng của dự án | Chạy một lần rồi thoát: chia nhóm, tính bảng thống kê chuẩn hóa, huấn luyện phiên bản đầu tiên nếu `models/current.json` chưa có |
+| `init` | Image riêng của dự án | Chạy một lần rồi thoát: chia nhóm, tính bảng thống kê chuẩn hóa, huấn luyện phiên bản đầu tiên trên 20% nhóm huấn luyện gốc nếu `models/current.json` chưa có |
 
 `spark` và `simulator` chỉ khởi động sau khi `init` thoát thành công. Nhờ vậy một lệnh `docker compose up` trên máy sạch dựng được hệ thống có sẵn mô hình, và job luồng không bao giờ chạy khi chưa có Mô hình đang dùng.
 
 Ba lựa chọn triển khai và lý do:
 
-- **Một image riêng dùng chung cho `spark`, `airflow`, `simulator`**: Airflow 3.3.2 cộng Java và PySpark 4.1.3. Mô hình do Airflow lưu và mô hình do job luồng nạp chắc chắn cùng phiên bản Spark, và Airflow gọi `spark-submit` trực tiếp không cần thêm thư viện kết nối.
-- **Spark chạy `local[*]`, không dựng cụm.** Mã viết bằng API DataFrame nên chạy trên cụm không cần sửa; trên một laptop, cụm master/worker chỉ tốn thêm RAM. Một profile compose riêng dựng một master và hai worker, chỉ dùng để đo thời gian huấn luyện trên cụm cho báo cáo; job luồng và demo không chạy trên đó.
+- **Một image riêng dùng chung cho master, worker, `spark`, `airflow`, `simulator`, `init`**: Airflow 3.3.2 cộng Java và PySpark 4.1.3. Driver và executor chắc chắn cùng phiên bản Spark và Python, mô hình do Airflow lưu và mô hình do job luồng nạp cũng vậy, và Airflow gọi `spark-submit` trực tiếp không cần thêm thư viện kết nối.
+- **Cụm Spark standalone chạy thường trực: một master, hai worker.** Job luồng và job huấn luyện lại đều chạy trên cụm này, để hệ thống thật sự phân tán phép tính qua nhiều tiến trình và shuffle đi qua mạng, dù tất cả nằm trên một laptop. Cái giá là thêm RAM so với `local[*]` (ước tính 4–5 GB, lát 1 đo thật).
+- **Job luồng bị giới hạn 2 trong 4 core của cụm.** Trên cụm standalone, ứng dụng đầu tiên mặc định chiếm hết core; không đặt trần thì job luồng chạy suốt sẽ làm job huấn luyện lại chờ mãi. Hai core còn lại dành cho đường lạnh.
 - **Airflow chế độ `standalone`** (một container) thay cho bộ triển khai đầy đủ có Celery và Redis, để tiết kiệm RAM.
 
-Thư mục dùng chung giữa các container: `src/` (mã), `dags/`, `data/` (dữ liệu gốc, kho Parquet, checkpoint), `models/`.
+Thư mục dùng chung, gắn cùng đường dẫn vào mọi container Spark: `src/` (mã), `dags/`, `data/` (dữ liệu gốc, kho Parquet), `models/`. Executor đọc mô hình và ghi kho trực tiếp, nên worker cũng phải thấy các thư mục này. Checkpoint nằm trên một volume của Docker thay vì thư mục gắn từ Windows.
 
 ## 13. Điều chưa kiểm chứng và rủi ro
 
 | Điều chưa kiểm chứng | Ảnh hưởng nếu sai | Phương án lùi |
 |---|---|---|
-| Bộ phiên bản Spark 4.1.3, Kafka 4.2, Airflow 3.3.2 chạy được với nhau; các tag image tồn tại | Giai đoạn 0 kéo dài | Hạ từng thành phần xuống bản vá trước đó |
-| Áp `PipelineModel` trong `foreachBatch` trên dữ liệu luồng | Không chấm điểm được trên luồng | Tài liệu Spark bảo đảm `foreachBatch` nhận DataFrame tĩnh, nên rủi ro thấp; phép thử ở giai đoạn 0 xác nhận |
+| Bộ phiên bản Spark 4.1.3, Kafka 4.2, Airflow 3.3.2 chạy được với nhau; tag image của Airflow tồn tại (ba image Kafka, Postgres, Grafana đã kéo về được) | Lát 1 hoặc lát 3 kéo dài | Hạ từng thành phần xuống bản vá trước đó |
+| Áp `PipelineModel` trong `foreachBatch` trên dữ liệu luồng | Không chấm điểm được trên luồng | Tài liệu Spark bảo đảm `foreachBatch` nhận DataFrame tĩnh, nên rủi ro thấp; lát 1 của kế hoạch xác nhận, lần này trên cụm |
 | Khử trùng lặp rồi gom cửa sổ (hai phép có trạng thái nối tiếp) chạy được ở chế độ append | Phải bỏ một trong hai | Khử trùng trong `foreachBatch`, hoặc tính toàn bộ đặc trưng trong `foreachBatch` |
-| Checkpoint của Spark ghi được lên thư mục gắn từ Windows | Job luồng lỗi khi ghi trạng thái | Chuyển checkpoint sang volume của Docker |
-| Laptop đủ RAM cho sáu container cùng lúc | Máy treo khi demo | Tắt Airflow khi không chạy DAG |
+| Master và worker khởi động được từ PySpark cài bằng pip trong image của dự án | Không dựng được cụm | Dùng image `apache/spark` cùng bản cho master và worker |
+| Executor trên worker đọc được mô hình và ghi được checkpoint, kho qua thư mục và volume gắn chung | Job luồng lỗi khi chấm điểm hoặc ghi trạng thái | Kiểm tra đường dẫn gắn giống nhau ở mọi container; chuyển kho sang volume của Docker |
+| Laptop đủ RAM cho mười container cùng lúc (ước tính 9–10 GB, chưa đo) | Máy treo khi demo | Giảm mỗi worker xuống 1,5 GB; tắt Airflow khi không chạy DAG |
 | Cửa sổ 30 giây, bước 5 giây cho đặc trưng đủ tốt | RMSE kém | Đổi kích thước cửa sổ; đây là tham số |
-| Mô hình huấn luyện lại thắng được Mô hình đang dùng trên nhóm kiểm định | Không có lần chạy DAG nào "được nhận" để demo | Huấn luyện phiên bản đầu tiên trên một phần nhỏ nhóm huấn luyện gốc, để lần huấn luyện lại đầu tiên có thêm dữ liệu thật sự |
+| Mô hình huấn luyện lại thắng được Mô hình đang dùng trên nhóm kiểm định | Không có lần chạy DAG nào "được nhận" để demo | Phiên bản đầu tiên đã chỉ học 20% nhóm huấn luyện gốc (Mục 4); nếu vẫn không thắng rõ thì hạ tỷ lệ này |
 | Ngưỡng Sắp hỏng N = 60 và Khoảng an toàn 20 cho lệnh ra đủ sớm mà không báo thừa | Lệnh ra muộn hoặc quá nhiều lệnh sớm | Chỉnh hai tham số sau khi đo ba chỉ số ở Mục 8 |
 | Mô hình GBT chung cho bốn tập đạt RMSE hợp lý | Kết quả kém hơn các bài nghiên cứu | Nêu rõ trong báo cáo; mục tiêu đề tài là đường ống, không phải kỷ lục RMSE |
 | Ý nghĩa vật lý của từng cảm biến | Báo cáo mô tả sai | Đối chiếu bảng trong bài Saxena et al. 2008 (có trong `data/raw/cmapss/`) |
@@ -373,7 +379,7 @@ Thư mục dùng chung giữa các container: `src/` (mã), `dags/`, `data/` (d�
 Rủi ro về cách hiểu đề, cần hỏi giảng viên:
 
 - 500 events/giây đo ở đâu: tại bộ phát, tại Kafka, hay tại đầu ra của Spark?
-- Chạy Spark trên một máy có được chấp nhận là "tính toán phân tán" không?
+- Cụm Spark gồm nhiều container trên một laptop có được chấp nhận là "tính toán phân tán" không?
 - "Mô hình phân lớp ước lượng RUL" hiểu là phân lớp, hồi quy, hay cả hai? Thiết kế này làm cả hai.
 
 ## 14. Định vị so với Lambda và Kappa
