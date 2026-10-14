@@ -1,6 +1,11 @@
-"""Huấn luyện một phiên bản mới: mô hình hồi quy RUL và mô hình phân lớp Sắp hỏng."""
+"""Huấn luyện một phiên bản mới: mô hình hồi quy RUL và mô hình phân lớp Sắp hỏng.
+
+Dùng: train.py [tỷ_lệ]   (phần nhóm huấn luyện gốc đem học, mặc định 1.0)
+"""
 import json
 import os
+import random
+import sys
 from datetime import datetime, timezone
 
 from pyspark.ml import Pipeline, PipelineModel
@@ -15,6 +20,7 @@ from pdm.labels import FAILING_WITHIN, RUL_CAP, labels
 from pdm.schema import MODELS_DIR, NORM_DIR, read_train
 
 PARAMS = {"maxIter": 50, "maxDepth": 5, "stepSize": 0.1, "seed": 42}
+SEED = 42
 
 
 def dataset(readings, stats):
@@ -23,10 +29,14 @@ def dataset(readings, stats):
     return features.join(labels(readings).withColumnRenamed("cycle", "age"), ["machine_id", "age"])
 
 
-def group_dataset(spark, group):
-    """Đặc trưng và nhãn của một nhóm Máy: "train" hoặc "validation"."""
+def group_dataset(spark, group, fraction=1.0):
+    """Đặc trưng và nhãn của một nhóm Máy: "train" hoặc "validation"; fraction < 1 chỉ lấy một phần số Máy."""
     with open(f"{NORM_DIR}/groups.json") as f:
         machines = json.load(f)[group]
+    if fraction < 1:
+        # Xáo rồi mới cắt: danh sách đã sắp xếp nên cắt thẳng chỉ lấy được Máy FD001.
+        random.Random(SEED).shuffle(machines)
+        machines = machines[:round(fraction * len(machines))]
     with open(f"{NORM_DIR}/stats.json") as f:
         stats = spark.createDataFrame(json.load(f))
     return dataset(read_train(spark).where(F.col("machine_id").isin(machines)), stats)
@@ -58,8 +68,10 @@ def pipeline(name, estimator):
 
 
 if __name__ == "__main__":
+    fraction = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0
+    assert 0 < fraction <= 1, f"tỷ lệ phải trong (0, 1], nhận {fraction}"
     spark = spark_session("train")
-    train = group_dataset(spark, "train").cache()
+    train = group_dataset(spark, "train", fraction).cache()
     val = group_dataset(spark, "validation").cache()
 
     rul = pipeline("rul", GBTRegressor(
@@ -82,7 +94,7 @@ if __name__ == "__main__":
         "measured_on": "nhóm kiểm định",
         **measured,
         "rul_rmse_constant_baseline": baseline,
-        "train": {"machines": train.select("machine_id").distinct().count(), "windows": train.count()},
+        "train": {"fraction": fraction, "machines": train.select("machine_id").distinct().count(), "windows": train.count()},
         "validation": {"machines": val.select("machine_id").distinct().count(), "windows": val.count()},
         "params": PARAMS,
         "labels": {"rul_cap": RUL_CAP, "failing_within": FAILING_WITHIN},
