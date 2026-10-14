@@ -12,7 +12,9 @@ from datetime import datetime, timezone
 from pdm.schema import ALL_SENSORS, NORM_DIR, RAW_DIR, SENSORS, SETTINGS, SUBSETS
 
 TOPIC = "sensor.raw"
-NEXT_ID = "data/replay_next_id"  # mã Máy ảo không lặp lại qua các lần khởi động; Lệnh bảo trì có khóa chính theo mã
+# Mã Máy ảo không lặp lại qua các lần khởi động (Lệnh bảo trì có khóa chính theo mã). File nằm trên volume
+# của Docker: ghi mỗi giây lên thư mục gắn từ Windows có lúc mất hơn 1 giây.
+NEXT_ID = "/state/replay_next_id"
 
 
 def condition(row):
@@ -100,17 +102,22 @@ def main():
     while True:
         began = time.monotonic()
         messages = fleet.step(datetime.now(timezone.utc))
+        stepped = time.monotonic()
         # Ghi trước khi gửi: Máy ảo vừa sinh chưa phát Bản tin nào, nên dừng ở bất kỳ đâu cũng không dùng lại mã.
         with open(NEXT_ID, "w") as f:
             f.write(str(fleet.next_id))
+        written = time.monotonic()
         for m in messages:
             producer.produce(TOPIC, key=m["machine_id"], value=json.dumps(m), on_delivery=on_delivery)
+        produced = time.monotonic()
         # Không chờ broker xác nhận: một lần broker chậm không làm lệch nhịp; thông lượng in ra đếm Bản tin đã xác nhận.
         producer.poll(0)
         tick += 1
         took = time.monotonic() - began
         if took > 1:
-            print(f"CẢNH BÁO: nhịp {tick} mất {took:.2f} giây, Bộ phát lại không theo kịp", flush=True)
+            print(f"CẢNH BÁO: nhịp {tick} mất {took:.2f} giây, Bộ phát lại không theo kịp "
+                  f"(sinh {stepped - began:.2f}, ghi mã {written - stepped:.2f}, gửi {produced - written:.2f}, "
+                  f"poll {time.monotonic() - produced:.2f})", flush=True)
         if tick % 10 == 0:
             now = time.monotonic()
             print(f"{delivered[0] / (now - window):.0f} events/giây", flush=True)
