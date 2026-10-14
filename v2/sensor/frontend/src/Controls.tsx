@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, METHODS, SUBSETS, ValidationFailed, type Config } from "./api";
+import { api, METHODS, SUBSETS, ValidationFailed, type Config, type FaultType } from "./api";
+
+const FAULTS: [FaultType, string][] = [
+  ["bad_value", "Giá trị sai"], ["drop", "Mất"], ["late", "Trễ"], ["duplicate", "Trùng"],
+];
 
 // Sửa tới đâu gửi PATCH tới đó sau 300 ms ngừng gõ; ô sai đổi đỏ và hiện lý do BE trả về.
 export function Controls({ config, onSaved }: { config: Config; onSaved: (c: Config) => void }) {
@@ -91,6 +95,19 @@ export function Controls({ config, onSaved }: { config: Config; onSaved: (c: Con
           <input type="number" step={0.05} value={draft.warp_range[1]}
             onChange={(e) => set("warp_range", [draft.warp_range[0], e.target.valueAsNumber])} />
         </div>
+      </Field>
+
+      <h2>Lỗi chèn</h2>
+      {FAULTS.map(([kind, label]) => (
+        <Field key={kind} label={`${label}: ${(draft.faults[kind] * 100).toFixed(1)}% Bản tin`}
+          error={errors.faults}>
+          <input type="range" min={0} max={0.2} step={0.001} value={draft.faults[kind]}
+            onChange={(e) => set("faults", { ...draft.faults, [kind]: e.target.valueAsNumber })} />
+        </Field>
+      ))}
+      <Field label={`Bản tin trễ: giữ lại tối đa ${draft.late_max_s} giây`} error={errors.late_max_s}>
+        <input type="range" min={1} max={60} step={1} value={draft.late_max_s}
+          onChange={(e) => set("late_max_s", e.target.valueAsNumber)} />
       </Field>
 
       <h2>Hạt giống</h2>

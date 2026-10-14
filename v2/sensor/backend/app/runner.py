@@ -13,7 +13,6 @@ from engine.fleet import TICKS_PER_SECOND, Fleet
 
 log = logging.getLogger(__name__)
 TICK = 1 / TICKS_PER_SECOND
-FAULT_TYPES = ("bad_value", "drop", "late", "duplicate")
 
 
 def iso(t):
@@ -58,7 +57,6 @@ class Runner:
             self.fleet = Fleet(self.ds, cfg, np.random.default_rng(cfg.seed), self._read_next_id())
             self._save_next_id()
             self.counters = Counter({k: 0 for k in ("sent", "failed", "backpressure_dropped", "overruns")})
-            self.faults = Counter(dict.fromkeys(FAULT_TYPES, 0))
             self._mark = (time.monotonic(), 0, self.sink.acked)
         self._update_stats()
 
@@ -93,7 +91,7 @@ class Runner:
             "acked_per_s": round((self.sink.acked - acked) / dt),
             "alive": len(self.fleet.machines),
             "failed": self.counters["failed"],
-            "faults": dict(self.faults),
+            "faults": dict(self.fleet.fault_counts),
             "kafka_errors": self.sink.errors,
             "backpressure_dropped": self.counters["backpressure_dropped"],
             "overruns": self.counters["overruns"],

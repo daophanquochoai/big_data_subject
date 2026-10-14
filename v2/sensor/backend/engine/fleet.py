@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from engine.data import COLUMNS, INFORMATIVE
+from engine.faults import FaultInjector
 from engine.generators import generate
 
 TICKS_PER_SECOND = 10
@@ -25,6 +26,7 @@ class Fleet:
     def __init__(self, ds, cfg, rng, first_id):
         self.ds, self.rng, self.next_id = ds, rng, first_id
         self.machines = []  # theo thứ tự sinh: máy mới nhất ở cuối
+        self.faults = FaultInjector(TICKS_PER_SECOND)
         self._resize(cfg)
 
     def _spawn(self, cfg, random_start):
@@ -42,8 +44,12 @@ class Fleet:
         while len(self.machines) < cfg.machines:
             self.machines.append(self._spawn(cfg, random_start=True))
 
+    @property
+    def fault_counts(self):
+        return self.faults.counts
+
     def tick(self, cfg, event_time):
-        """Một nhịp: trả về (Bản tin, sự kiện hỏng)."""
+        """Một nhịp: trả về (Bản tin sau khi chèn lỗi, sự kiện hỏng)."""
         self._resize(cfg)
         step = round(cfg.speed * FULL / TICKS_PER_SECOND)
         emitting = []
@@ -53,7 +59,7 @@ class Fleet:
                 m.acc -= FULL
                 emitting.append(m)
         if not emitting:
-            return [], []
+            return self.faults.apply([], cfg, self.rng), []
 
         rows = np.array([m.life.data[m.pos] for m in emitting])
         sigma = np.array([m.sigma[m.pos] for m in emitting])
@@ -73,4 +79,4 @@ class Fleet:
         for m in failed:
             self.machines.remove(m)
             self.machines.append(self._spawn(cfg, random_start=False))
-        return messages, failures
+        return self.faults.apply(messages, cfg, self.rng), failures
