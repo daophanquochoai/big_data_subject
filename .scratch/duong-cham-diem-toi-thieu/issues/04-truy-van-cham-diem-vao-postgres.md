@@ -17,7 +17,7 @@ Spec: `../spec.md`.
 - [ ] Bảng dự đoán tồn tại ngay sau khi dựng, không có bước tạo tay
 - [ ] Giao diện master hiện ứng dụng job luồng đang chạy với 2 core, mỗi worker một executor
 - [ ] Với 500 Máy ảo, sau vài phút: trong một phút bất kỳ số Máy ảo có dự đoán xấp xỉ 500 và mỗi máy có khoảng 12 dự đoán
-- [ ] Mỗi dòng có RUL dự đoán nằm trong khoảng 0–125 và xác suất Sắp hỏng nằm trong khoảng 0–1; cột phiên bản bằng phiên bản trong con trỏ Mô hình đang dùng
+- [ ] Xác suất Sắp hỏng nằm trong khoảng 0–1; cột phiên bản bằng phiên bản trong con trỏ Mô hình đang dùng. RUL dự đoán ghi giá trị thô của GBT, không kẹp (quyết định 14/10/2026); đo được từ −16 đến 153
 - [ ] Theo dõi một Máy ảo tới cuối vòng đời: RUL dự đoán giảm dần và xác suất Sắp hỏng tăng dần
 - [ ] `written_at − window_end` ổn định trong 10 phút, không tăng dần; ghi lại giá trị điển hình
 - [ ] Gửi tay một Bản tin sai định dạng vào `sensor.raw`: truy vấn không dừng

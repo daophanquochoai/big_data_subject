@@ -11,7 +11,6 @@ from pyspark.sql import functions as F
 
 from pdm import spark_session
 from pdm.features import MIN_READINGS, SLIDE, window_features
-from pdm.labels import RUL_CAP
 from pdm.schema import MESSAGE_SCHEMA, MODELS_DIR, NORM_DIR
 
 CORES = 2  # chừa 2 trong 4 core của cụm cho job huấn luyện lại
@@ -36,9 +35,7 @@ def score(windows, _batch_id):
     m = current_models()
     # Ít nhất một lần: khởi động lại giữa lô có thể ghi trùng lô đó (Mục 6.6 của tài liệu kiến trúc).
     (m["failing"].transform(m["rul"].transform(windows))
-     .select("machine_id", "window_end", F.col("age").alias("cycle"),
-             # GBT cộng giá trị các lá nên có thể ra ngoài miền nhãn; RUL không âm và nhãn đã chặn ở RUL_CAP.
-             F.least(F.greatest("rul_pred", F.lit(0.0)), F.lit(float(RUL_CAP))).alias("rul_pred"),
+     .select("machine_id", "window_end", F.col("age").alias("cycle"), "rul_pred",
              vector_to_array("failing_prob")[1].alias("failing_prob"), F.lit(m["version"]).alias("model_version"))
      .write.jdbc(JDBC_URL, "predictions", "append", JDBC_PROPS))
 
