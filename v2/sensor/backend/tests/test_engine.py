@@ -188,3 +188,15 @@ def test_low_speed_spreads_messages_over_the_ticks_instead_of_bursting(ds):
     fleet = Fleet(ds, cfg, np.random.default_rng(14), first_id=1)
     per_tick = [len(fleet.tick(cfg, NOW)[0]) for _ in range(50)]
     assert max(per_tick) <= 0.2 * 1000
+
+
+def test_restricting_sources_to_a_group_keeps_every_machine_inside_it():
+    from tests.conftest import DATA_DIR
+    from engine.data import load_dataset
+    group = {f"{s}-{i:03d}" for s in ("FD001", "FD002", "FD003", "FD004") for i in range(1, 40, 3)}
+    small = load_dataset(DATA_DIR, machines=group)
+    assert set(small.sources) == group
+    rng = np.random.default_rng(15)
+    for method in ALL:
+        for _ in range(10):
+            assert set(generate(method, small, rng, config()).base) <= group

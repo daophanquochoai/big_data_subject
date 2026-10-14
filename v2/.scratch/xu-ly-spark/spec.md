@@ -63,7 +63,7 @@ Mọi dịch vụ nằm trong `v2/docker-compose.yml`. Mọi cổng chỉ mở t
 - Image `pdm`, `v2/spark/docker/Dockerfile`: lấy từ `v1/docker/Dockerfile` (Python 3.12, Java 17, PySpark 4.1.3, jar Kafka và JDBC Postgres có sẵn), thêm `pandas==2.2.3`, `pyarrow==18.1.0`; lát 3 thêm Airflow 3.3.2. Một image cho mọi container Spark và Airflow, nên driver, executor, Airflow cùng bản Python và Spark.
 - Thư mục gắn cùng đường dẫn vào mọi container Spark và Airflow: `v2/spark` → `/app` (mã), `v2/data` → `/data` (`raw/` dữ liệu gốc, `lake/` kho), `v2/models` → `/models`. Checkpoint trên volume `checkpoints` gắn vào driver và hai worker.
 - Job luồng: `spark.cores.max=2`, mỗi executor 1 core; job của Airflow dùng 2 core còn lại.
-- `init`, `spark` chờ nhau như v1: `spark` chờ `init` thoát thành công, Kafka và Postgres khỏe. `sensor` không chờ `init`.
+- `spark` chờ `init` thoát thành công, Kafka và Postgres khỏe. `sensor` cũng chờ `init`: nếu không, ở lần dựng đầu bộ giả lập khởi động trước khi có `groups.json` và phát lại mọi máy.
 - RAM dự kiến 8,5–9 GB trên 11,7 GB Docker được cấp (`.wslconfig` đặt `memory=12GB`); lát 1 đo thật bằng `docker stats`.
 
 ### Thay đổi ở bộ giả lập
@@ -83,10 +83,10 @@ Giữ `prepare_data.py` và `train.py` của v1: chia 709 máy theo máy, hạt 
 - Luồng: `applyInPandasWithState` gom theo `machine_id`, chế độ append, `GroupStateTimeout.ProcessingTimeTimeout`.
   - Trạng thái mỗi máy: các Bản tin của 35 Chu kỳ gần nhất (khóa theo `cycle`), Chu kỳ lớn nhất đã thấy, cửa sổ cuối đã phát.
   - Bản tin trùng `cycle` giữ bản đến trước.
-  - Phát cửa sổ e (e chia hết cho 5, lớn hơn cửa sổ cuối đã phát) khi Chu kỳ lớn nhất đã thấy ≥ e + 5. Bản tin của Chu kỳ ≤ cửa sổ cuối đã phát tới sau thì bỏ.
+  - Phát cửa sổ e (e chia hết cho 5, lớn hơn cửa sổ cuối đã phát) khi Chu kỳ lớn nhất đã thấy ≥ e + 5. Bản tin trễ vẫn được nhận nếu còn cửa sổ tương lai cần nó (Chu kỳ > cửa sổ cuối đã phát − 25); trễ hơn thì bỏ. Cửa sổ đã phát không phát lại.
   - Máy không có Bản tin trong 120 giây thì xóa trạng thái.
   - Hệ quả: 5–9 Chu kỳ cuối đời của mỗi máy không được chấm.
-- Mỗi dòng đặc trưng ở luồng mang thêm `window_end` = `event_time` lớn nhất trong cửa sổ.
+- Mỗi dòng đặc trưng mang thêm `window_end` = `event_time` lớn nhất trong cửa sổ. Bên trong hàm pandas, nó là số nguyên micro giây và đầu ra là một khối số thực (dựng DataFrame theo từng cột tốn gấp bốn); lớp bọc Spark đổi lại thành cột thời điểm. Trạng thái lưu thời điểm bằng số nguyên micro giây: số giây kiểu số thực làm lệch tới nano giây và Arrow từ chối ghi.
 
 ### Làm sạch
 
@@ -104,7 +104,8 @@ Một ứng dụng, ba truy vấn, mỗi truy vấn một thư mục checkpoint;
 |---|---|---|---|---|
 | Chấm điểm | `sensor.raw` | `predictions`, `maintenance_orders` | 5 giây | 1 (lệnh: 2) |
 | Lưu kho | `sensor.raw` | `/data/lake/readings/`, Parquet phân vùng theo ngày | 60 giây | 2 |
-| Sự kiện hỏng | `machine.failed` | `/data/lake/failures/` và bảng `failures` | 10 giây | 2 |
+| Sự kiện hỏng | `machine.failed` | bảng `failures` | 2 giây (dashboard loại máy đã hỏng; nhịp dài làm các ô số lệch nhau) | 1 |
+| Kho sự kiện hỏng | `machine.failed` | `/data/lake/failures/`, file sink | 60 giây | 1 |
 
 `foreachBatch` của truy vấn chấm điểm:
 

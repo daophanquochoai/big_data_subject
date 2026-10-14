@@ -56,12 +56,14 @@ class Dataset:
         return self.sigma[self.conditions(data)]
 
 
-def load_dataset(data_dir):
+def load_dataset(data_dir, machines=None):
+    """machines: chỉ giữ các Máy này làm nguồn (ví dụ nhóm phát lại do phần Spark chia); None là mọi Máy."""
     sources = {}
     for subset in SUBSETS:
         a = np.loadtxt(Path(data_dir) / f"train_{subset}.txt")
         for unit in np.unique(a[:, 0]).astype(int):
             rows = a[a[:, 0] == unit]
             assert (rows[:, 1] == np.arange(1, len(rows) + 1)).all(), f"{subset} máy {unit}: Chu kỳ không liền"
-            sources[f"{subset}-{unit:03d}"] = rows[:, 2:]
+            if machines is None or f"{subset}-{unit:03d}" in machines:
+                sources[f"{subset}-{unit:03d}"] = rows[:, 2:]
     return Dataset(sources)
