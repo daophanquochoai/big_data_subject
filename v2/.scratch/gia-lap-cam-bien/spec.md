@@ -75,7 +75,7 @@ Python thuần cộng numpy, không đụng mạng hay đồng hồ: nhận ngu�
   2. biến đổi chuỗi z theo phương pháp;
   3. gán cho mỗi Chu kỳ mới một dòng thiết lập (ba cột thiết lập lấy nguyên từ một Chu kỳ của máy nguồn, như mô tả từng phương pháp), rồi đổi ngược x = z · σ_c + μ_c.
 
-  Năm cảm biến hằng số (1, 5, 16, 18, 19) và mọi cảm biến có σ_c = 0 không chuẩn hóa: lấy nguyên giá trị thô ở Chu kỳ nguồn tương ứng (`gauss`, `warp`, `blend`) hoặc μ_c (`parametric`).
+  Năm cảm biến hằng số (1, 5, 16, 18, 19) không chuẩn hóa: lấy nguyên giá trị thô ở Chu kỳ nguồn tương ứng (với `parametric`: của máy cho chuỗi thiết lập). Dữ liệu hiện có không có cảm biến mang thông tin nào với σ_c = 0; bộ đọc dữ liệu dừng với thông báo nếu gặp.
 - **Bốn phương pháp.** Mỗi Máy ảo được sinh sẵn trọn vòng đời (mảng Chu kỳ × 24 cột) lúc ra đời:
 
   | Phương pháp | Vòng đời mới |
@@ -89,7 +89,8 @@ Python thuần cộng numpy, không đụng mạng hay đồng hồ: nhận ngu�
 - **Nhiễu.** Mọi phương pháp, ở bước phát: cộng N(0, (noise · σ_c)²) vào 16 cảm biến mang thông tin. Ba cột thiết lập và năm cảm biến hằng số không cộng nhiễu.
 - **Đội máy.** Giữ đúng N Máy ảo đang sống.
   - Máy mới chọn phương pháp theo tỷ lệ trộn, chọn tập con theo tỷ lệ số máy nguồn của các tập con đang bật.
-  - Đội ban đầu (lúc tạo lại) bắt đầu ở Chu kỳ ngẫu nhiên đều trong [1, L']; máy thay thế bắt đầu ở Chu kỳ 1.
+  - Đội ban đầu (lúc tạo lại) và máy thêm vào khi tăng N bắt đầu ở Chu kỳ ngẫu nhiên đều trong [1, L']; máy thay thế bắt đầu ở Chu kỳ 1.
+  - Bộ đếm của mỗi máy bắt đầu ở một pha ngẫu nhiên, để ở k ≤ 1 các máy không phát dồn vào cùng một nhịp.
   - Nhịp 100 ms. Mỗi nhịp mỗi máy cộng k × 0,1 vào bộ đếm và phát phần nguyên Bản tin (k ≤ 10 nên tối đa 1 Bản tin mỗi máy mỗi nhịp). Bản tin của một nhịp mang cùng `event_time` là thời điểm nhịp.
   - Máy phát xong Chu kỳ cuối: phát `machine.failed` trong cùng nhịp, thay bằng máy mới.
   - Mã Máy ảo `vm-` + số tăng dần đệm sáu chữ số. Số kế tiếp lưu trong volume (cùng chỗ với kịch bản), ghi trước khi máy mới phát Bản tin đầu tiên, nên không lặp lại qua tạo lại hay khởi động lại.
@@ -118,7 +119,7 @@ Python thuần cộng numpy, không đụng mạng hay đồng hồ: nhận ngu�
   | `late_max_s` | 5 | 1–60 |
   | `seed` | 42 | số nguyên ≥ 0 |
 
-  Đổi `machines`: thêm hoặc bớt máy ngay (bớt máy thì bỏ máy mới nhất, không phát `machine.failed`). Đổi `speed`, `noise`, `faults`, `late_max_s`: áp từ nhịp kế. Đổi `subsets`, `method_weights`, `warp_range`: áp cho máy sinh sau đó. Đổi `seed`: chỉ có tác dụng ở lần tạo lại kế tiếp.
+  Đổi `machines`: thêm hoặc bớt máy ngay, kể cả khi đang dừng (bớt máy thì bỏ máy mới nhất, không phát `machine.failed`). Đổi `speed`, `noise`, `faults`, `late_max_s`: áp từ nhịp kế. Đổi `subsets`, `method_weights`, `warp_range`: áp cho máy sinh sau đó. Đổi `seed`: chỉ có tác dụng ở lần tạo lại kế tiếp.
 - Đường dẫn:
 
   | Đường dẫn | Việc |
@@ -130,8 +131,8 @@ Python thuần cộng numpy, không đụng mạng hay đồng hồ: nhận ngu�
   | `GET /api/machines/{id}` | Trọn vòng đời đã sinh (chưa nhiễu) của máy đó; 404 nếu máy không còn sống |
   | `POST /api/preview` | Body: phương pháp, tập con, tham số, hạt giống. Trả vòng đời của máy nguồn (với `blend`: cả hai) và máy sinh; không đụng đội máy đang chạy |
   | `GET /api/scenarios`, `GET/PUT/DELETE /api/scenarios/{name}`, `POST /api/scenarios/{name}/load` | Kịch bản: lưu cấu hình hiện hành thành file JSON có tên; nạp thì thay cấu hình rồi tạo lại đội máy |
-  | `WS /ws/stats` | Mỗi giây: events/giây đã gửi và đã xác nhận, máy sống, máy đã hỏng (cộng dồn từ lần tạo lại), số Lỗi chèn theo loại, lỗi Kafka, bỏ do nghẽn, nhịp quá 100 ms, độ dài hàng đợi gửi |
-  | `WS /ws/machines/{id}` | Đẩy từng Bản tin của máy đó ngay khi phát (gồm cả lỗi). BE chỉ ghi lại máy đang có người xem |
+  | `WS /ws/stats` | Mỗi giây: events/giây đã gửi và đã xác nhận (cả hai topic), máy sống, máy đã hỏng (cộng dồn từ lần tạo lại), số Lỗi chèn theo loại, lỗi Kafka trong giây vừa qua, bỏ do nghẽn, nhịp quá 100 ms, độ dài hàng đợi gửi |
+  | `WS /ws/machines/{id}` | Đẩy từng Bản tin của máy đó ngay khi phát (gồm cả lỗi); mỗi người xem một bộ đệm riêng. Máy hỏng hoặc bị bớt thì gửi `{"gone": true}` rồi đóng |
 
 - Tên kịch bản: chữ, số, `-`, `_`, tối đa 64 ký tự (chặn đường dẫn lạ). Kịch bản lưu trong thư mục `/state/scenarios` trên volume.
 - Cấu hình bên ngoài mã: `KAFKA_BOOTSTRAP` (mặc định `kafka:9092`), `DATA_DIR` (mặc định `/data/raw/cmapss`), `STATE_DIR` (mặc định `/state`).
@@ -141,7 +142,7 @@ Python thuần cộng numpy, không đụng mạng hay đồng hồ: nhận ngu�
 
 - Recharts cho biểu đồ, CSS thường; không Redux, không bộ thư viện giao diện lớn. Gọi API bằng `fetch`, hai hook cho WebSocket, tự nối lại sau mỗi 2 giây và hiện "Mất kết nối" khi rớt.
 - Một trang. Thanh trên: trạng thái chạy, trạng thái Kafka, nút Chạy / Dừng / Tạo lại, chọn và lưu kịch bản.
-- Cột trái, bảng điều khiển: Tốc độ và quy mô (N, k), Sinh dữ liệu (tập con, tỷ lệ trộn bốn phương pháp, mức nhiễu, khoảng co giãn), Lỗi chèn (bật/tắt và tỷ lệ từng loại, độ trễ tối đa), Hạt giống. Sửa tới đâu gửi `PATCH` tới đó sau 300 ms ngừng gõ; ô sai đổi đỏ và hiện lý do BE trả về.
+- Cột trái, bảng điều khiển: Tốc độ và quy mô (N, k), Sinh dữ liệu (tập con, tỷ lệ trộn bốn phương pháp, mức nhiễu, khoảng co giãn), Lỗi chèn (tỷ lệ từng loại, 0 là tắt, thanh trượt tới 20%; độ trễ tối đa), Hạt giống. Sửa tới đâu gửi `PATCH` tới đó sau 300 ms ngừng gõ; ô sai đổi đỏ và hiện lý do BE trả về.
 - Tab Theo dõi: hàng ô số liệu từ `/ws/stats` (ô events/giây có đường 60 giây gần nhất của gửi và xác nhận); bảng Máy ảo phân trang, lọc theo phương pháp, sắp theo cột. Bấm một dòng mở ngăn bên phải: đường mảnh là trọn vòng đời đã sinh, chấm là Bản tin vừa phát nhận qua `/ws/machines/{id}`, vạch dọc là Chu kỳ hiện tại; chọn cảm biến để vẽ (mặc định s2, s4, s11, s15).
 - Tab Xem trước: chọn phương pháp, tập con, tham số, hạt giống, bấm "Sinh thử"; biểu đồ máy sinh cạnh máy nguồn trên các cảm biến đã chọn; "Sinh thử khác" tăng hạt giống lên 1.
 - Khi phát triển: `npm run dev` với proxy `/api` và `/ws` tới `localhost:8000`.

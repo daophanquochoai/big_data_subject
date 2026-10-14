@@ -34,8 +34,12 @@ class PreviewRequest(BaseModel):
     warp_range: tuple[float, float] | None = None   # mặc định: khoảng đang dùng
 
 
-def errors(e):
-    return [{"loc": [str(p) for p in err["loc"]], "msg": err["msg"]} for err in e.errors()]
+def validated(data):
+    """Config từ dict, hoặc 422 kèm từng trường sai để FE tô đỏ đúng ô."""
+    try:
+        return Config.model_validate(data)
+    except ValidationError as e:
+        raise HTTPException(422, [{"loc": [str(p) for p in err["loc"]], "msg": err["msg"]} for err in e.errors()])
 
 
 def router(runner):
@@ -47,11 +51,9 @@ def router(runner):
 
     @api.patch("/api/config")
     def patch_config(body: dict):
-        try:
-            cfg = Config.model_validate(merge(runner.config.model_dump(), body))
-        except ValidationError as e:
-            raise HTTPException(422, errors(e))
-        runner.update(cfg)
+        with runner.config_lock:
+            cfg = validated(merge(runner.config.model_dump(), body))
+            runner.update(cfg)
         return cfg.model_dump()
 
     @api.get("/api/status")
@@ -93,13 +95,10 @@ def router(runner):
     @api.post("/api/preview")
     def preview(req: PreviewRequest):
         """Sinh thử một máy bằng nguồn ngẫu nhiên riêng; không đụng đội máy đang chạy."""
-        update = {"subsets": (req.subset,), "method_weights": {req.method: 1.0}}
+        update = {"subsets": (req.subset,)}
         if req.warp_range is not None:
             update["warp_range"] = req.warp_range
-        try:
-            cfg = Config.model_validate(merge(runner.config.model_dump(), update))
-        except ValidationError as e:
-            raise HTTPException(422, errors(e))
+        cfg = validated(merge(runner.config.model_dump(), update))
         rng = np.random.default_rng(req.seed)
         life = generate(req.method, runner.ds, rng, cfg)
         data = life.data.copy()
@@ -142,12 +141,10 @@ def router(runner):
     @api.post("/api/scenarios/{name}/load")
     def load_scenario(name: str):
         """Thay cấu hình rồi tạo lại đội máy, để cùng kịch bản cho cùng chuỗi Bản tin."""
-        try:
-            cfg = Config.model_validate(json.loads(scenario_path(name).read_text(encoding="utf-8")))
-        except ValidationError as e:
-            raise HTTPException(422, errors(e))
-        runner.update(cfg)
-        runner.reset()
+        with runner.config_lock:
+            cfg = validated(json.loads(scenario_path(name).read_text(encoding="utf-8")))
+            runner.update(cfg)
+            runner.reset()
         return cfg.model_dump()
 
     @api.websocket("/ws/machines/{machine_id}")

@@ -181,3 +181,10 @@ def test_same_seed_and_config_reproduce_the_stream(ds):
     a = run(Fleet(ds, cfg, np.random.default_rng(cfg.seed), first_id=1), cfg, 50)[0]
     b = run(Fleet(ds, cfg, np.random.default_rng(cfg.seed), first_id=900), cfg, 50)[0]
     assert strip(a) == strip(b)
+
+
+def test_low_speed_spreads_messages_over_the_ticks_instead_of_bursting(ds):
+    cfg = config(machines=1000, speed=1)
+    fleet = Fleet(ds, cfg, np.random.default_rng(14), first_id=1)
+    per_tick = [len(fleet.tick(cfg, NOW)[0]) for _ in range(50)]
+    assert max(per_tick) <= 0.2 * 1000

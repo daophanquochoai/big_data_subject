@@ -30,8 +30,8 @@ export function StatTiles({ stats, history }: { stats: Stats | null; history: Po
       <Tile label="Lỗi chèn" wide small value={Object.entries(FAULT_LABELS)
         .map(([k, l]) => `${l} ${n(stats.faults[k as keyof typeof FAULT_LABELS])}`).join(" · ")} />
       <Tile label="Nhịp quá hạn" value={n(stats.overruns)} warn={stats.overruns > 0} />
-      <Tile label="Lỗi Kafka / bỏ do nghẽn" value={`${n(stats.kafka_errors)} / ${n(stats.backpressure_dropped)}`}
-        warn={stats.kafka_errors + stats.backpressure_dropped > 0} />
+      <Tile label="Lỗi Kafka/giây · bỏ do nghẽn" value={`${n(stats.kafka_errors_per_s)} · ${n(stats.backpressure_dropped)}`}
+        warn={stats.kafka_errors_per_s + stats.backpressure_dropped > 0} />
       <Tile label="Hàng đợi gửi" value={n(stats.queue)} />
     </div>
   );

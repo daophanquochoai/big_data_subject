@@ -46,8 +46,6 @@ class Config(BaseModel):
     def _check(self):
         if len(set(self.subsets)) != len(self.subsets):
             raise ValueError("tập con bị lặp")
-        if unknown := set(self.method_weights) - set(AVAILABLE_METHODS):
-            raise ValueError(f"phương pháp chưa hỗ trợ: {sorted(unknown)}")
         if sum(self.method_weights.values()) <= 0:
             raise ValueError("tổng tỷ lệ trộn phương pháp phải > 0")
         if self.warp_range[0] > self.warp_range[1]:

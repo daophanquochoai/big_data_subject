@@ -27,7 +27,7 @@ class Fleet:
         self.ds, self.rng, self.next_id = ds, rng, first_id
         self.machines = []  # theo thứ tự sinh: máy mới nhất ở cuối
         self.faults = FaultInjector(TICKS_PER_SECOND)
-        self._resize(cfg)
+        self.resize(cfg)
 
     def _spawn(self, cfg, random_start):
         methods = sorted(cfg.method_weights)
@@ -35,11 +35,13 @@ class Fleet:
         life = generate(methods[self.rng.choice(len(methods), p=w / w.sum())], self.ds, self.rng, cfg)
         # Đội ban đầu và máy thêm vào bắt đầu giữa vòng đời để không hỏng đồng loạt; máy thay thế bắt đầu từ Chu kỳ 1.
         start = int(self.rng.integers(len(life.data))) if random_start else 0
-        machine = Machine(f"vm-{self.next_id:06d}", life, self.ds.sigma_rows(life.data), start)
+        # Pha bộ đếm ngẫu nhiên: nếu mọi máy cùng bắt đầu từ 0 thì ở k ≤ 1 cả đội phát dồn vào cùng một nhịp.
+        machine = Machine(f"vm-{self.next_id:06d}", life, self.ds.sigma_rows(life.data), start,
+                          int(self.rng.integers(FULL)))
         self.next_id += 1
         return machine
 
-    def _resize(self, cfg):
+    def resize(self, cfg):
         del self.machines[cfg.machines:]  # bớt máy mới nhất, không coi là hỏng
         while len(self.machines) < cfg.machines:
             self.machines.append(self._spawn(cfg, random_start=True))
@@ -50,7 +52,7 @@ class Fleet:
 
     def tick(self, cfg, event_time):
         """Một nhịp: trả về (Bản tin sau khi chèn lỗi, sự kiện hỏng)."""
-        self._resize(cfg)
+        self.resize(cfg)
         step = round(cfg.speed * FULL / TICKS_PER_SECOND)
         emitting = []
         for m in self.machines:

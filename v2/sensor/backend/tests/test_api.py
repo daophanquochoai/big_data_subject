@@ -115,7 +115,7 @@ def test_full_send_queue_drops_the_rest_of_the_tick_instead_of_crashing(ds, tmp_
 def test_stats_socket_pushes_counters(client, runner):
     with client.websocket_connect("/ws/stats") as ws:
         stats = ws.receive_json()
-    assert {"sent_per_s", "acked_per_s", "alive", "failed", "faults", "kafka_errors",
+    assert {"sent_per_s", "acked_per_s", "alive", "failed", "faults", "kafka_errors_per_s",
             "backpressure_dropped", "overruns", "queue"} <= set(stats)
     assert stats["alive"] == 500
 
@@ -209,3 +209,30 @@ def test_machine_socket_says_goodbye_when_the_machine_is_gone(client, runner):
         client.post("/api/start")
         runner.step(NOW)  # bớt máy mới nhất
         assert ws.receive_json() == {"machine_id": target, "gone": True}
+
+
+def test_two_viewers_of_one_machine_both_keep_receiving(client, runner):
+    client.patch("/api/config", json={"machines": 5, "speed": 10})
+    client.post("/api/reset")
+    client.post("/api/start")
+    target = runner.machines()[0]["id"]
+    with client.websocket_connect(f"/ws/machines/{target}") as a:
+        with client.websocket_connect(f"/ws/machines/{target}") as b:
+            runner.step(NOW)
+            assert a.receive_json()["machine_id"] == b.receive_json()["machine_id"] == target
+        runner.step(NOW)
+        assert a.receive_json()["machine_id"] == target
+
+
+def test_changing_the_fleet_size_while_stopped_applies_at_once(client, runner):
+    client.patch("/api/config", json={"machines": 33})
+    assert len(runner.machines()) == 33
+
+
+def test_kafka_is_not_ok_while_messages_wait_without_any_ack(ds, tmp_path):
+    class Stuck(MemorySink):
+        def queue_len(self):
+            return 5
+    runner = Runner(ds, Stuck(), tmp_path)
+    runner._update_stats()
+    assert runner.stats["kafka_ok"] is False

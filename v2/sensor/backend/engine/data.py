@@ -27,9 +27,9 @@ class Dataset:
         keys = condition_key(rows[:, :N_SETTINGS])
         self.keys = np.unique(keys)
         c = np.searchsorted(self.keys, keys)
-        inf = rows[:, INFORMATIVE]
-        self.mu = np.array([inf[c == i].mean(axis=0) for i in range(len(self.keys))])
-        self.sigma = np.array([inf[c == i].std(axis=0, ddof=1) for i in range(len(self.keys))])
+        informative = rows[:, INFORMATIVE]
+        self.mu = np.array([informative[c == i].mean(axis=0) for i in range(len(self.keys))])
+        self.sigma = np.array([informative[c == i].std(axis=0, ddof=1) for i in range(len(self.keys))])
         assert (self.sigma > 0).all(), "một cảm biến mang thông tin là hằng số trong một điều kiện"
 
     def conditions(self, data):

@@ -25,7 +25,12 @@ export function Controls({ config, onSaved }: { config: Config; onSaved: (c: Con
       setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !(k in patch))));
       onSaved(saved);
     } catch (e) {
-      if (!(e instanceof ValidationFailed)) throw e;
+      if (!(e instanceof ValidationFailed)) {
+        // Lỗi mạng hay lỗi BE: giữ lại chỗ sửa để lần sửa kế tiếp gửi lại, và báo ở ô đầu tiên.
+        pending.current = { ...patch, ...pending.current };
+        setErrors((old) => ({ ...old, [Object.keys(patch)[0]]: `Chưa lưu được: ${(e as Error).message}` }));
+        return;
+      }
       setErrors((old) => {
         const next = { ...old };
         for (const err of e.errors) next[err.loc[0] in patch ? err.loc[0] : Object.keys(patch)[0]] = err.msg;

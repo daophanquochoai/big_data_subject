@@ -27,9 +27,10 @@ class Runner:
         self.state.mkdir(parents=True, exist_ok=True)
         self.config = Config()
         self.running = False
-        self.lock = threading.Lock()  # giữ đội máy nhất quán giữa luồng phát và API
+        self.lock = threading.Lock()         # giữ đội máy và bộ đếm nhất quán giữa luồng phát và API
+        self.config_lock = threading.Lock()  # đọc-gộp-thay cấu hình từ API là một bước, không ghi đè lẫn nhau
         self.stats = {}
-        self.watched = {}  # mã máy -> deque các (thứ tự, Bản tin) gần nhất, chỉ cho máy đang có người xem
+        self.watched = {}  # mã máy -> các bộ đệm, mỗi người đang xem một bộ đệm (thứ tự, Bản tin)
         self._seq = itertools.count()
         self.reset()
 
@@ -45,7 +46,12 @@ class Runner:
         (self.state / "next_id").write_text(str(self.saved_id))
 
     def update(self, cfg):
-        self.config = cfg  # thay nguyên đối tượng; luồng phát đọc cấu hình ở đầu mỗi nhịp
+        """Thay nguyên đối tượng cấu hình; luồng phát đọc nó ở đầu mỗi nhịp. Số máy áp ngay, kể cả khi đang dừng."""
+        with self.lock:
+            self.config = cfg
+            self.fleet.resize(cfg)
+            if self.fleet.next_id != self.saved_id:
+                self._save_next_id()
 
     def start(self):
         self.running = True
@@ -60,56 +66,68 @@ class Runner:
             self.fleet = Fleet(self.ds, cfg, np.random.default_rng(cfg.seed), self._read_next_id())
             self._save_next_id()
             self.counters = Counter({k: 0 for k in ("sent", "failed", "backpressure_dropped", "overruns")})
-            self._mark = (time.monotonic(), 0, self.sink.acked)
+            self._last_sample = (time.monotonic(), 0, self.sink.acked, self.sink.errors)
         self._update_stats()
 
     def step(self, now):
         cfg = self.config
         with self.lock:
             if not self.running:
+                self.sink.poll()  # vẫn nhận báo xác nhận của các Bản tin còn trong hàng đợi
                 return
             messages, failures = self.fleet.tick(cfg, iso(now))
+            counters = self.counters  # tạo lại giữa chừng thì phần còn lại của nhịp này không lọt vào bộ đếm mới
             # Ghi trước khi gửi: máy vừa sinh chưa phát Bản tin nào, nên dừng ở đâu cũng không dùng lại mã.
             if self.fleet.next_id != self.saved_id:
                 self._save_next_id()
         for m in messages:
-            if (buf := self.watched.get(m["machine_id"])) is not None:
+            for buf in tuple(self.watched.get(m["machine_id"], ())):
                 buf.append((next(self._seq), m))
         out = [("machine.failed", f) for f in failures] + [("sensor.raw", m) for m in messages]
         for i, (topic, value) in enumerate(out):
             if not self.sink.send(topic, value["machine_id"], value):
-                self.counters["backpressure_dropped"] += len(out) - i
+                counters["backpressure_dropped"] += len(out) - i
                 break
-            if topic == "sensor.raw":
-                self.counters["sent"] += 1
-        self.counters["failed"] += len(failures)
+            counters["sent"] += 1  # cả hai topic, để so được với số Kafka xác nhận
+        counters["failed"] += len(failures)
         self.sink.poll()
 
     def _update_stats(self):
-        now = time.monotonic()
-        then, sent, acked = self._mark
-        dt = max(now - then, 1e-9)
-        self._mark = (now, self.counters["sent"], self.sink.acked)
-        self.stats = {
+        with self.lock:
+            now = time.monotonic()
+            then, sent, acked, errors = self._last_sample
+            dt = max(now - then, 1e-9)
+            self._last_sample = (now, self.counters["sent"], self.sink.acked, self.sink.errors)
+            self.stats = self._stats(dt, sent, acked, errors)
+
+    def _stats(self, dt, sent, acked, errors):
+        return {
             "running": self.running,
-            "kafka_ok": self.sink.ok,
+            # Thư viện Kafka chỉ báo lỗi kết nối một lần rồi lặng lẽ thử lại: còn Bản tin chờ mà không được
+            # xác nhận cái nào trong cả giây thì cũng coi là Kafka hỏng.
+            "kafka_ok": self.sink.ok and (self.sink.acked > acked or self.sink.queue_len() == 0),
             "sent_per_s": round((self.counters["sent"] - sent) / dt),
             "acked_per_s": round((self.sink.acked - acked) / dt),
             "alive": len(self.fleet.machines),
             "failed": self.counters["failed"],
             "faults": dict(self.fleet.fault_counts),
-            "kafka_errors": self.sink.errors,
+            "kafka_errors_per_s": round((self.sink.errors - errors) / dt),  # về 0 khi Kafka trở lại
             "backpressure_dropped": self.counters["backpressure_dropped"],
             "overruns": self.counters["overruns"],
             "queue": self.sink.queue_len(),
         }
 
     def watch(self, machine_id):
-        return self.watched.setdefault(machine_id, deque(maxlen=1000))
+        buf = deque(maxlen=1000)
+        self.watched[machine_id] = (*self.watched.get(machine_id, ()), buf)
+        return buf
 
     def unwatch(self, machine_id, buf):
-        if self.watched.get(machine_id) is buf:
-            del self.watched[machine_id]
+        rest = tuple(b for b in self.watched.get(machine_id, ()) if b is not buf)
+        if rest:
+            self.watched[machine_id] = rest
+        else:
+            self.watched.pop(machine_id, None)
 
     def machine(self, machine_id):
         with self.lock:

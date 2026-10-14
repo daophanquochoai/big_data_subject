@@ -25,7 +25,7 @@ export interface Stats {
   alive: number;
   failed: number;
   faults: Record<FaultType, number>;
-  kafka_errors: number;
+  kafka_errors_per_s: number;
   backpressure_dropped: number;
   overruns: number;
   queue: number;
