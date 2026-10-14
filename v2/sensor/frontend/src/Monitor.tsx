@@ -27,7 +27,7 @@ export function StatTiles({ stats, history }: { stats: Stats | null; history: Po
       </div>
       <Tile label="Máy đang sống" value={n(stats.alive)} />
       <Tile label="Đã hỏng" value={n(stats.failed)} />
-      <Tile label="Lỗi chèn" value={Object.entries(FAULT_LABELS)
+      <Tile label="Lỗi chèn" wide small value={Object.entries(FAULT_LABELS)
         .map(([k, l]) => `${l} ${n(stats.faults[k as keyof typeof FAULT_LABELS])}`).join(" · ")} />
       <Tile label="Nhịp quá hạn" value={n(stats.overruns)} warn={stats.overruns > 0} />
       <Tile label="Lỗi Kafka / bỏ do nghẽn" value={`${n(stats.kafka_errors)} / ${n(stats.backpressure_dropped)}`}
@@ -37,11 +37,13 @@ export function StatTiles({ stats, history }: { stats: Stats | null; history: Po
   );
 }
 
-function Tile({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+function Tile({ label, value, warn, wide, small }: {
+  label: string; value: string; warn?: boolean; wide?: boolean; small?: boolean;
+}) {
   return (
-    <div className={warn ? "tile warn" : "tile"}>
+    <div className={["tile", warn && "warn", wide && "wide"].filter(Boolean).join(" ")}>
       <div className="label">{label}</div>
-      <div className="value">{value}</div>
+      <div className={small ? "value small" : "value"}>{value}</div>
     </div>
   );
 }

@@ -40,6 +40,7 @@ main { padding: 16px; min-width: 0; display: flex; flex-direction: column; gap: 
 .field .error { color: var(--bad); font-size: 12px; margin-top: 2px; }
 .hint { color: var(--muted); font-size: 12px; margin: -4px 0 0; }
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row input[type="number"] { width: 80px; flex: 1; }
 .check { display: flex; align-items: center; gap: 3px; }
 .slider { display: grid; grid-template-columns: 76px 1fr 40px; align-items: center; gap: 6px; }
 
@@ -49,6 +50,7 @@ main { padding: 16px; min-width: 0; display: flex; flex-direction: column; gap: 
 .tile.warn { border-color: var(--bad); }
 .tile .label { font-size: 12px; color: var(--muted); }
 .tile .value { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile.wide .value.small, .tile .value.small { font-size: 14px; }
 
 .machines { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0 12px 12px; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -69,3 +71,6 @@ tr.clickable:hover { background: var(--bg); }
 .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 10px; }
 .chart .label { font-size: 12px; color: var(--muted); }
 .error { color: var(--bad); }
+@media (min-width: 801px) { .body:has(.drawer) { grid-template-columns: 300px 1fr minmax(380px, 40%); } }
+.drawer { background: var(--panel); border-left: 1px solid var(--line); padding: 0 16px 16px; overflow-y: auto; }
+.drawer .charts { grid-template-columns: 1fr; }

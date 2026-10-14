@@ -1,8 +1,10 @@
 """REST và WebSocket điều khiển bộ giả lập."""
 import asyncio
+import json
+import re
 
 import numpy as np
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from engine.config import Config, Method, Subset
@@ -10,6 +12,7 @@ from engine.data import COLUMNS, INFORMATIVE
 from engine.generators import generate
 
 PAGE_SIZE = 50
+SCENARIO_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")  # chặn đường dẫn lạ trong tên file
 SORTABLE = {"id", "method", "cycle", "life", "rul"}
 
 
@@ -104,6 +107,69 @@ def router(runner):
         data[:, INFORMATIVE] += rng.standard_normal((len(data), len(INFORMATIVE))) * runner.ds.sigma_rows(data) * noise
         return {"method": life.method, "base": life.base, "params": life.params, "columns": COLUMNS,
                 "generated": data.tolist(), "sources": {b: runner.ds.sources[b].tolist() for b in life.base}}
+
+    scenarios = runner.state / "scenarios"
+    scenarios.mkdir(exist_ok=True)
+
+    def scenario_path(name, must_exist=True):
+        if not SCENARIO_NAME.fullmatch(name):
+            raise HTTPException(422, [{"loc": ["name"], "msg": "tên chỉ gồm chữ, số, - và _, tối đa 64 ký tự"}])
+        path = scenarios / f"{name}.json"
+        if must_exist and not path.exists():
+            raise HTTPException(404, "không có kịch bản này")
+        return path
+
+    @api.get("/api/scenarios")
+    def list_scenarios():
+        return sorted(p.stem for p in scenarios.glob("*.json"))
+
+    @api.get("/api/scenarios/{name}")
+    def get_scenario(name: str):
+        return json.loads(scenario_path(name).read_text(encoding="utf-8"))
+
+    @api.put("/api/scenarios/{name}")
+    def save_scenario(name: str):
+        """Lưu cấu hình hiện hành."""
+        cfg = runner.config.model_dump(mode="json")
+        scenario_path(name, must_exist=False).write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+        return cfg
+
+    @api.delete("/api/scenarios/{name}", status_code=204)
+    def delete_scenario(name: str):
+        scenario_path(name).unlink()
+        return Response(status_code=204)
+
+    @api.post("/api/scenarios/{name}/load")
+    def load_scenario(name: str):
+        """Thay cấu hình rồi tạo lại đội máy, để cùng kịch bản cho cùng chuỗi Bản tin."""
+        try:
+            cfg = Config.model_validate(json.loads(scenario_path(name).read_text(encoding="utf-8")))
+        except ValidationError as e:
+            raise HTTPException(422, errors(e))
+        runner.update(cfg)
+        runner.reset()
+        return cfg.model_dump()
+
+    @api.websocket("/ws/machines/{machine_id}")
+    async def ws_machine(ws: WebSocket, machine_id: str):
+        """Đẩy từng Bản tin của một máy ngay khi phát, kể cả Bản tin bị chèn lỗi."""
+        await ws.accept()
+        buf, last = runner.watch(machine_id), -1
+        try:
+            while True:
+                fresh = [(seq, m) for seq, m in list(buf) if seq > last]  # chụp một lần, không đọc lại buf
+                for seq, m in fresh:
+                    await ws.send_json(m)
+                    last = seq
+                if not fresh and runner.machine(machine_id) is None:
+                    break
+                await asyncio.sleep(0.2)
+            await ws.send_json({"machine_id": machine_id, "gone": True})  # máy đã hỏng hoặc bị bớt
+            await ws.close()
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            runner.unwatch(machine_id, buf)
 
     @api.websocket("/ws/stats")
     async def ws_stats(ws: WebSocket):

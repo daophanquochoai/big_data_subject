@@ -1,8 +1,9 @@
 """Luồng phát: mỗi 100 ms một nhịp của đội máy, gửi Bản tin, cập nhật số liệu mỗi giây."""
 import logging
+import itertools
 import threading
 import time
-from collections import Counter
+from collections import Counter, deque
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -28,6 +29,8 @@ class Runner:
         self.running = False
         self.lock = threading.Lock()  # giữ đội máy nhất quán giữa luồng phát và API
         self.stats = {}
+        self.watched = {}  # mã máy -> deque các (thứ tự, Bản tin) gần nhất, chỉ cho máy đang có người xem
+        self._seq = itertools.count()
         self.reset()
 
     # Mã Máy ảo không lặp lại qua các lần tạo lại hay khởi động lại: số kế tiếp nằm trên volume.
@@ -69,6 +72,9 @@ class Runner:
             # Ghi trước khi gửi: máy vừa sinh chưa phát Bản tin nào, nên dừng ở đâu cũng không dùng lại mã.
             if self.fleet.next_id != self.saved_id:
                 self._save_next_id()
+        for m in messages:
+            if (buf := self.watched.get(m["machine_id"])) is not None:
+                buf.append((next(self._seq), m))
         out = [("machine.failed", f) for f in failures] + [("sensor.raw", m) for m in messages]
         for i, (topic, value) in enumerate(out):
             if not self.sink.send(topic, value["machine_id"], value):
@@ -97,6 +103,13 @@ class Runner:
             "overruns": self.counters["overruns"],
             "queue": self.sink.queue_len(),
         }
+
+    def watch(self, machine_id):
+        return self.watched.setdefault(machine_id, deque(maxlen=1000))
+
+    def unwatch(self, machine_id, buf):
+        if self.watched.get(machine_id) is buf:
+            del self.watched[machine_id]
 
     def machine(self, machine_id):
         with self.lock:

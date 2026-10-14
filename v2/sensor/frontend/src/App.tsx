@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { api, type Config, type Stats } from "./api";
 import { Controls } from "./Controls";
 import { MachineTable, StatTiles, type Point } from "./Monitor";
+import { MachineDrawer } from "./MachineDrawer";
 import { PreviewTab } from "./PreviewTab";
+import { Scenarios } from "./Scenarios";
 import { useSocket } from "./useSocket";
 
 export function App() {
@@ -10,6 +12,7 @@ export function App() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [history, setHistory] = useState<Point[]>([]);
   const [tab, setTab] = useState<"monitor" | "preview">("monitor");
+  const [watching, setWatching] = useState<string | null>(null);
 
   useEffect(() => {
     api.config().then(setConfig);
@@ -33,6 +36,7 @@ export function App() {
         <button onClick={run(api.start)}>Chạy</button>
         <button onClick={run(api.stop)}>Dừng</button>
         <button onClick={run(api.reset)} title="Sinh lại đội máy từ hạt giống">Tạo lại</button>
+        <Scenarios onLoaded={setConfig} />
       </header>
       <div className="body">
         {config && <Controls config={config} onSaved={setConfig} />}
@@ -44,11 +48,12 @@ export function App() {
           {tab === "monitor" && (
             <>
               <StatTiles stats={stats} history={history} />
-              <MachineTable />
+              <MachineTable onSelect={setWatching} />
             </>
           )}
           {tab === "preview" && config && <PreviewTab config={config} />}
         </main>
+        {watching && <MachineDrawer id={watching} onClose={() => setWatching(null)} />}
       </div>
     </div>
   );

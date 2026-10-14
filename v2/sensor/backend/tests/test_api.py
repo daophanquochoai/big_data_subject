@@ -144,3 +144,68 @@ def test_machine_detail_has_the_whole_lifecycle(client, runner):
     d = client.get(f"/api/machines/{m['id']}").json()
     assert d["id"] == m["id"] and d["cycle"] == m["cycle"] and len(d["lifecycle"]) == m["life"]
     assert client.get("/api/machines/vm-999999").status_code == 404
+
+
+def test_scenarios_save_list_load_delete(client, runner):
+    client.patch("/api/config", json={"machines": 77, "speed": 3, "seed": 5})
+    assert client.put("/api/scenarios/slow-77").status_code == 200
+    assert client.get("/api/scenarios").json() == ["slow-77"]
+    assert client.get("/api/scenarios/slow-77").json()["machines"] == 77
+
+    client.patch("/api/config", json={"machines": 10})
+    client.post("/api/start")
+    r = client.post("/api/scenarios/slow-77/load")
+    assert r.status_code == 200 and r.json()["machines"] == 77
+    assert client.get("/api/config").json()["machines"] == 77
+    assert len(runner.fleet.machines) == 77 and runner.running is False  # nạp thì tạo lại đội máy
+
+    assert client.delete("/api/scenarios/slow-77").status_code == 204
+    assert client.get("/api/scenarios").json() == []
+    assert client.get("/api/scenarios/slow-77").status_code == 404
+    assert client.post("/api/scenarios/slow-77/load").status_code == 404
+
+
+@pytest.mark.parametrize("name", ["..", "a b", "x" * 65, "tên"])
+def test_odd_scenario_names_are_rejected(client, name):
+    assert client.put(f"/api/scenarios/{name}").status_code in (404, 422)
+
+
+def strip(sink):
+    return [(t, {k: v for k, v in m.items() if k not in ("machine_id", "event_time")}) for t, _, m in sink.messages]
+
+
+def test_loading_a_scenario_twice_replays_the_same_stream(client, runner):
+    client.patch("/api/config", json={"machines": 60, "speed": 5, "seed": 9,
+                                      "faults": {"bad_value": 0.05, "late": 0.05, "duplicate": 0.05, "drop": 0.05}})
+    client.put("/api/scenarios/replay")
+    runs = []
+    for _ in range(2):
+        client.post("/api/scenarios/replay/load")
+        runner.sink.messages.clear()
+        client.post("/api/start")
+        for _ in range(80):
+            runner.step(NOW)
+        runs.append(strip(runner.sink))
+    assert runs[0] and runs[0] == runs[1]
+
+
+def test_machine_socket_streams_that_machine_only(client, runner):
+    client.patch("/api/config", json={"machines": 20, "speed": 10})
+    client.post("/api/reset")
+    client.post("/api/start")
+    target = runner.machines()[0]["id"]
+    with client.websocket_connect(f"/ws/machines/{target}") as ws:
+        for _ in range(3):
+            runner.step(NOW)
+        got = [ws.receive_json() for _ in range(3)]
+    assert all(m["machine_id"] == target for m in got)
+    assert [m["cycle"] for m in got] == sorted(m["cycle"] for m in got)
+
+
+def test_machine_socket_says_goodbye_when_the_machine_is_gone(client, runner):
+    target = runner.machines()[-1]["id"]
+    with client.websocket_connect(f"/ws/machines/{target}") as ws:
+        client.patch("/api/config", json={"machines": 1})
+        client.post("/api/start")
+        runner.step(NOW)  # bớt máy mới nhất
+        assert ws.receive_json() == {"machine_id": target, "gone": True}

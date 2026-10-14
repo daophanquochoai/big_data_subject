@@ -92,6 +92,10 @@ export const api = {
   reset: () => call("POST", "/api/reset"),
   preview: (req: { method: Method; subset: string; seed: number; noise?: number; warp_range?: [number, number] }) =>
     call<Preview>("POST", "/api/preview", req),
+  scenarios: () => call<string[]>("GET", "/api/scenarios"),
+  saveScenario: (name: string) => call<Config>("PUT", `/api/scenarios/${encodeURIComponent(name)}`),
+  loadScenario: (name: string) => call<Config>("POST", `/api/scenarios/${encodeURIComponent(name)}/load`),
+  deleteScenario: (name: string) => call("DELETE", `/api/scenarios/${encodeURIComponent(name)}`),
   machine: (id: string) => call<MachineDetail>("GET", `/api/machines/${encodeURIComponent(id)}`),
   machines: (q: { method?: string; sort: string; desc: boolean; page: number }) => {
     const p = new URLSearchParams({ sort: q.sort, desc: String(q.desc), page: String(q.page) });
