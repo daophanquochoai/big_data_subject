@@ -1,6 +1,6 @@
 """Bộ phát lại: giữ N Máy ảo đang sống, mỗi giây mỗi máy phát một Bản tin vào Kafka.
 
-Dùng: replay.py [--machines 500] [--noise 0.1] [--bootstrap kafka:9092]
+Dùng: replay.py [--machines 500] [--noise 0.1]
 Không dùng Spark; chỉ đọc file C-MAPSS gốc và các file do bước khởi tạo ghi.
 """
 import argparse
@@ -16,7 +16,8 @@ NEXT_ID = "data/replay_next_id"  # mã Máy ảo không lặp lại qua các l�
 
 
 def condition(row):
-    """Điều kiện vận hành, cùng quy tắc làm tròn với pdm.features.with_condition."""
+    """Điều kiện vận hành như pdm.features.with_condition (Python làm tròn .5 về số chẵn, Spark làm tròn lên;
+    thiết lập của C-MAPSS không nằm đúng ở .5 nên hai bên cho cùng kết quả)."""
     return f"{round(row['setting1'])}_{round(row['setting2'] * 100)}_{round(row['setting3'])}"
 
 
@@ -69,7 +70,6 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--machines", type=int, default=500)
     p.add_argument("--noise", type=float, default=0.1, help="độ lệch nhiễu, tính theo độ lệch chuẩn của cảm biến")
-    p.add_argument("--bootstrap", default="kafka:9092")
     args = p.parse_args()
 
     with open(f"{NORM_DIR}/groups.json") as f:
@@ -86,7 +86,7 @@ def main():
     fleet = Fleet(lifecycles, sigmas, args.machines, args.noise, random.Random(), first_id)
     print(f"{args.machines} Máy ảo từ {len(lifecycles)} vòng đời của nhóm phát lại", flush=True)
 
-    producer = Producer({"bootstrap.servers": args.bootstrap, "linger.ms": 20})
+    producer = Producer({"bootstrap.servers": "kafka:9092", "linger.ms": 20})
     delivered = [0]
 
     def on_delivery(err, _msg):

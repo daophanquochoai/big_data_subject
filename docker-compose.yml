@@ -90,7 +90,9 @@ services:
       - -ec
       - |
         if [ -f models/current.json ]; then echo "Đã có Mô hình đang dùng: $$(cat models/current.json)"; exit 0; fi
-        [ -f data/raw/cmapss/train_FD001.txt ] || { echo "Thiếu dữ liệu C-MAPSS trong data/raw/cmapss/" >&2; exit 1; }
+        for s in FD001 FD002 FD003 FD004; do
+          [ -f data/raw/cmapss/train_$$s.txt ] || { echo "Thiếu data/raw/cmapss/train_$$s.txt (dữ liệu C-MAPSS)" >&2; exit 1; }
+        done
         python src/jobs/prepare_data.py
         python src/jobs/train.py 0.2
 

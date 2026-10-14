@@ -30,9 +30,10 @@ def test_one_message_per_live_machine_every_tick():
 
 def test_cycle_grows_by_one_per_tick():
     f = fleet(size=1, lifecycles=[life(50)])
-    first, second = f.step(NOW)[0], f.step(NOW)[0]
-    if first["machine_id"] == second["machine_id"]:
-        assert second["cycle"] == first["cycle"] + 1
+    first, second = f.step(NOW)[0], f.step(NOW)[0]  # hạt giống cố định không rơi vào Chu kỳ cuối
+
+    assert second["machine_id"] == first["machine_id"]
+    assert second["cycle"] == first["cycle"] + 1
 
 
 def test_finished_machine_is_replaced_by_a_new_id_starting_at_cycle_one():

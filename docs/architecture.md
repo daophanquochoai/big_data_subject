@@ -198,7 +198,7 @@ Vì 1 Chu kỳ = 1 giây, cửa sổ 30 giây chính là 30 Chu kỳ gần nhấ
 
 **Vì sao dùng cửa sổ theo thời gian chứ không dùng `lag` hay cửa sổ theo số dòng.** Structured Streaming từ chối các hàm cửa sổ theo hàng (`lag`, `lead`, `avg(...) over (...)`) trên dữ liệu luồng. Gom theo cửa sổ thời gian thì chạy được trên cả dữ liệu luồng lẫn dữ liệu tĩnh, nên **một hàm tính đặc trưng duy nhất** dùng cho cả huấn luyện và chấm điểm. Lúc huấn luyện, mỗi Bản tin trong file được gán `event_time` giả = Chu kỳ × 1 giây.
 
-**Độ trễ.** Kết quả của một cửa sổ chỉ được phát sau khi watermark vượt qua cuối cửa sổ, nên dự đoán ra chậm hơn thực tế khoảng 10–15 giây (10 giây watermark cộng tối đa 5 giây bước trượt). Đây là đánh đổi có chủ ý: đổi lại, Bản tin trễ vẫn được tính đúng.
+**Độ trễ.** Kết quả của một cửa sổ chỉ được phát sau khi watermark vượt qua cuối cửa sổ, nên dự đoán ra chậm hơn thực tế ít nhất 10–15 giây (10 giây watermark cộng tối đa 5 giây bước trượt); đo ở lát 1, cộng thêm chu kỳ kích hoạt và thời gian xử lý lô, là khoảng 22 giây (Mục 13). Đây là đánh đổi có chủ ý: đổi lại, Bản tin trễ vẫn được tính đúng.
 
 ### 6.5 Truy vấn sự kiện hỏng
 

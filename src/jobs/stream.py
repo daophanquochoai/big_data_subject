@@ -56,7 +56,7 @@ if __name__ == "__main__":
 
     readings = (
         spark.readStream.format("kafka")
-        .option("kafka.bootstrap.servers", os.environ.get("KAFKA_BOOTSTRAP", "kafka:9092"))
+        .option("kafka.bootstrap.servers", "kafka:9092")
         .option("subscribe", "sensor.raw")
         .option("startingOffsets", "latest")
         .option("failOnDataLoss", "false")  # topic tạo lại hoặc hết hạn lưu thì đọc tiếp, không dừng
@@ -69,6 +69,6 @@ if __name__ == "__main__":
     )
     (window_features(readings, stats).where(F.col("n_readings") >= MIN_READINGS)
      .writeStream.outputMode("append").foreachBatch(score)
-     .option("checkpointLocation", os.environ.get("CHECKPOINT_DIR", "/checkpoints/scoring"))
+     .option("checkpointLocation", "/checkpoints/scoring")
      .trigger(processingTime=SLIDE)
      .start().awaitTermination())
