@@ -140,7 +140,7 @@ Bảng tạo bằng script khởi tạo của Postgres. Database `airflow` cũng
 
 Một dashboard "Bảo trì dự đoán", làm mới mỗi 5 giây, mặc định 15 phút gần nhất. Mỗi máy được xếp mức theo dự đoán mới nhất của nó: Gấp khi RUL dự đoán ≤ `$urgent` (mặc định 30), Trung bình khi ≤ `$medium` (mặc định 60), Bình thường còn lại.
 
-Biến: `machine` (chọn nhiều; danh sách các máy có dự đoán trong 15 phút, máy RUL thấp lên đầu; mặc định 5 máy RUL thấp nhất), `urgent`, `medium` (ô nhập số), `method` (lọc phương pháp sinh, dùng cho ô sai số).
+Biến: `machine` (chọn nhiều; danh sách các máy có dự đoán trong 15 phút, máy RUL thấp lên đầu; mục đầu "Tự động" là 5 máy RUL thấp nhất và là mặc định), `urgent`, `medium` (ô nhập số). Không có biến `method`: ô sai số đặt cả bốn phương pháp cạnh nhau.
 
 | Ô | Loại | Nguồn | Lát |
 |---|---|---|---|

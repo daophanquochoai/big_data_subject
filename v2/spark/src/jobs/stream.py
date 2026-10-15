@@ -13,6 +13,7 @@ from pdm import spark_session
 from pdm.cleaning import parse
 from pdm.db import JDBC_PROPS, JDBC_URL, insert_ignore
 from pdm.features import normalize
+from pdm.orders import new_orders
 from pdm.schema import LAKE_DIR, MODELS_DIR, NORM_DIR, SENSORS
 from pdm.windows import stream_windows
 
@@ -37,11 +38,18 @@ def current_models():
 
 def score(windows, _batch_id):
     m = current_models()
+    # cache: lô được dùng hai lần (dự đoán, Lệnh bảo trì); không cache thì toán tử có trạng thái chạy lại.
+    scored = (m["failing"].transform(m["rul"].transform(windows))
+              .select("machine_id", "window_end", "age", "rul_pred",
+                      vector_to_array("failing_prob")[1].alias("failing_prob"), F.lit(m["version"]).alias("model_version"))
+              .cache())
     # Ít nhất một lần: khởi động lại giữa lô có thể ghi trùng lô đó (Mục 6.6 của v1/docs/architecture.md).
-    (m["failing"].transform(m["rul"].transform(windows))
-     .select("machine_id", "window_end", F.col("age").alias("window_end_cycle"), "rul_pred",
-             vector_to_array("failing_prob")[1].alias("failing_prob"), F.lit(m["version"]).alias("model_version"))
+    (scored.withColumnRenamed("age", "window_end_cycle")
      .write.jdbc(JDBC_URL, "predictions", "append", JDBC_PROPS))
+    orders = [tuple(r) for r in new_orders(scored).collect()]
+    insert_ignore(scored.sparkSession, "maintenance_orders",
+                  ["machine_id", "cycle", "rul_pred", "failing_prob", "suggested_cycle", "model_version"], orders)
+    scored.unpersist()
 
 
 def record_failures(batch, _batch_id):
@@ -75,6 +83,11 @@ if __name__ == "__main__":
     windows = stream_windows(normalize(readings, stats).select("machine_id", "cycle", "event_time", *SENSORS))
     (windows.writeStream.queryName("cham_diem").outputMode("append").foreachBatch(score)
      .option("checkpointLocation", f"{CHECKPOINTS}/scoring").trigger(processingTime="5 seconds").start())
+
+    # Kho Bản tin đã làm sạch, cho huấn luyện lại. File sink: đúng một lần; ghi thưa để ít file nhỏ.
+    (readings.withColumn("date", F.to_date("event_time")).writeStream.queryName("kho_ban_tin")
+     .format("parquet").option("path", f"{LAKE_DIR}/readings").partitionBy("date")
+     .option("checkpointLocation", f"{CHECKPOINTS}/lake_readings").trigger(processingTime="60 seconds").start())
 
     failures = (kafka(spark, "machine.failed")
                 .select(F.from_json(F.col("value").cast("string"), FAILURE_SCHEMA).alias("f")).select("f.*")

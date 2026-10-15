@@ -66,7 +66,7 @@
    "gridPos": {
     "x": 0,
     "y": 0,
-    "w": 6,
+    "w": 4,
     "h": 5
    },
    "options": {
@@ -115,9 +115,9 @@
     "uid": "pdm"
    },
    "gridPos": {
-    "x": 6,
+    "x": 4,
     "y": 0,
-    "w": 6,
+    "w": 4,
     "h": 5
    },
    "options": {
@@ -166,9 +166,9 @@
     "uid": "pdm"
    },
    "gridPos": {
-    "x": 12,
+    "x": 8,
     "y": 0,
-    "w": 6,
+    "w": 4,
     "h": 5
    },
    "options": {
@@ -217,9 +217,9 @@
     "uid": "pdm"
    },
    "gridPos": {
-    "x": 18,
+    "x": 12,
     "y": 0,
-    "w": 6,
+    "w": 4,
     "h": 5
    },
    "options": {
@@ -400,6 +400,360 @@
      "format": "time_series",
      "rawQuery": true,
      "rawSql": "SELECT $__timeGroupAlias(window_end, '30s'),\n  count(DISTINCT machine_id) FILTER (WHERE rul_pred <= $urgent) AS \"Gấp\",\n  count(DISTINCT machine_id) FILTER (WHERE rul_pred > $urgent AND rul_pred <= $medium) AS \"Trung bình\",\n  count(DISTINCT machine_id) FILTER (WHERE rul_pred > $medium) AS \"Bình thường\"\nFROM predictions WHERE $__timeFilter(window_end) GROUP BY 1 ORDER BY 1"
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "type": "stat",
+   "title": "Lệnh bảo trì đang mở",
+   "description": "Lệnh tạo trong khoảng thời gian đang xem, của Máy chưa hỏng.",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "pdm"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 0,
+    "w": 4,
+    "h": 5
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "purple"
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "pdm"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT count(*) AS value FROM maintenance_orders o WHERE $__timeFilter(o.created_at) AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = o.machine_id)"
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "type": "stat",
+   "title": "Đã hỏng",
+   "description": "Số Máy ảo hỏng trong khoảng thời gian đang xem.",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "pdm"
+   },
+   "gridPos": {
+    "x": 20,
+    "y": 0,
+    "w": 4,
+    "h": 5
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#808080"
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "pdm"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT count(*) AS value FROM failures WHERE $__timeFilter(failed_at)"
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "type": "table",
+   "title": "Thiết bị cần kiểm tra (gấp trước)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "pdm"
+   },
+   "description": "Dự đoán mới nhất của mỗi Máy đang được theo dõi. Bấm mã máy để thêm nó vào biểu đồ RUL.",
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 24,
+    "h": 10
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Mức"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       },
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "Gấp": {
+            "color": "red",
+            "index": 0
+           },
+           "Trung bình": {
+            "color": "orange",
+            "index": 1
+           },
+           "Bình thường": {
+            "color": "green",
+            "index": 2
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Mã"
+      },
+      "properties": [
+       {
+        "id": "links",
+        "value": [
+         {
+          "title": "Thêm vào biểu đồ RUL",
+          "url": "/d/pdm?${machine:queryparam}&var-machine=${__value.raw}&${urgent:queryparam}&${medium:queryparam}&${__url_time_range}"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "pdm"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "WITH latest AS (SELECT DISTINCT ON (machine_id) machine_id, rul_pred, failing_prob, window_end_cycle, model_version\n  FROM predictions WHERE window_end > now() - interval '2 minutes' AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = predictions.machine_id)\n  ORDER BY machine_id, window_end DESC)\nSELECT l.machine_id AS \"Mã\",\n  CASE WHEN l.rul_pred <= $urgent THEN 'Gấp' WHEN l.rul_pred <= $medium THEN 'Trung bình' ELSE 'Bình thường' END AS \"Mức\",\n  round(l.rul_pred::numeric, 1) AS \"RUL dự đoán\", round(l.failing_prob::numeric, 2) AS \"Xác suất Sắp hỏng\",\n  l.window_end_cycle AS \"Chu kỳ\", o.suggested_cycle AS \"Chu kỳ đề xuất bảo trì\",\n  o.suggested_cycle - l.window_end_cycle AS \"Còn (Chu kỳ)\", l.model_version AS \"Phiên bản\"\nFROM latest l LEFT JOIN maintenance_orders o USING (machine_id)\nORDER BY l.rul_pred LIMIT 100"
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "type": "stat",
+   "title": "Lệnh bảo trì có kịp không",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "pdm"
+   },
+   "description": "Trên các Máy đã hỏng (có ít nhất một dự đoán) trong khoảng đang xem. Quá sớm: lệnh ra hơn 120 Chu kỳ trước khi hỏng.",
+   "gridPos": {
+    "x": 0,
+    "y": 26,
+    "w": 6,
+    "h": 9
+   },
+   "options": {
+    "colorMode": "none",
+    "graphMode": "none",
+    "textMode": "value_and_name",
+    "orientation": "vertical",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "pdm"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT round(100.0 * count(o.machine_id) FILTER (WHERE o.cycle < f.last_cycle) / nullif(count(*), 0), 1) AS \"% máy hỏng có lệnh trước\",\n  percentile_cont(0.5) WITHIN GROUP (ORDER BY f.last_cycle - o.cycle) AS \"Trung vị Chu kỳ báo trước\",\n  count(*) FILTER (WHERE f.last_cycle - o.cycle > 120) AS \"Lệnh quá sớm\"\nFROM failures f LEFT JOIN maintenance_orders o USING (machine_id)\nWHERE $__timeFilter(f.failed_at) AND EXISTS (SELECT 1 FROM predictions p WHERE p.machine_id = f.machine_id)"
+    }
+   ]
+  },
+  {
+   "id": 11,
+   "type": "barchart",
+   "title": "Số Chu kỳ từ lúc ra lệnh tới khi hỏng",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "pdm"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 26,
+    "w": 6,
+    "h": 9
+   },
+   "options": {
+    "xField": "Báo trước (Chu kỳ)",
+    "showValue": "never",
+    "legend": {
+     "showLegend": false
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "pdm"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT ((b - 1) * 10)::text AS \"Báo trước (Chu kỳ)\", count(*) AS \"Số máy\"\nFROM (SELECT width_bucket(f.last_cycle - o.cycle, 0, 200, 20) AS b\n      FROM failures f JOIN maintenance_orders o USING (machine_id) WHERE $__timeFilter(f.failed_at)) t\nGROUP BY b ORDER BY b"
+    }
+   ]
+  },
+  {
+   "id": 12,
+   "type": "barchart",
+   "title": "Sai số RUL theo phương pháp sinh",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "pdm"
+   },
+   "description": "RMSE trên các Máy đã hỏng: RUL thật = Chu kỳ cuối − tuổi của cửa sổ, chặn ở 125 như nhãn huấn luyện.",
+   "gridPos": {
+    "x": 12,
+    "y": 26,
+    "w": 6,
+    "h": 9
+   },
+   "options": {
+    "xField": "Phương pháp",
+    "showValue": "always",
+    "legend": {
+     "showLegend": false
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "pdm"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.method AS \"Phương pháp\",\n  round(sqrt(avg(power(p.rul_pred - least(f.last_cycle - p.window_end_cycle, 125), 2)))::numeric, 1) AS \"RMSE\"\nFROM failures f JOIN predictions p USING (machine_id)\nWHERE $__timeFilter(f.failed_at) GROUP BY 1 ORDER BY 1"
+    }
+   ]
+  },
+  {
+   "id": 13,
+   "type": "timeseries",
+   "title": "Dự đoán mỗi giây và độ trễ",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "pdm"
+   },
+   "description": "Độ trễ đầu-cuối = lúc ghi Postgres − event_time lớn nhất của cửa sổ.",
+   "gridPos": {
+    "x": 18,
+    "y": 26,
+    "w": 6,
+    "h": 9
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "showPoints": "never"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "Độ trễ.*"
+      },
+      "properties": [
+       {
+        "id": "custom.axisPlacement",
+        "value": "right"
+       },
+       {
+        "id": "unit",
+        "value": "s"
+       }
+      ]
+     }
+    ]
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "pdm"
+     },
+     "editorMode": "code",
+     "format": "time_series",
+     "rawQuery": true,
+     "rawSql": "SELECT $__timeGroupAlias(window_end, '10s'), count(*) / 10.0 AS \"Dự đoán/giây\",\n  percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM written_at - window_end)) AS \"Độ trễ p50\",\n  percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM written_at - window_end)) AS \"Độ trễ p95\"\nFROM predictions WHERE $__timeFilter(window_end) GROUP BY 1 ORDER BY 1"
     }
    ]
   }
