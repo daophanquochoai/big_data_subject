@@ -101,3 +101,18 @@ def test_parsing_drops_the_truth_field_and_broken_messages(spark):
     out = parse(spark.createDataFrame([(good,), ("{not json",), ('{"machine_id": "vm-2"}',)], ["value"]))
     assert "truth" not in out.columns and not any("rul" in c for c in out.columns)
     assert [(r.machine_id, r.cycle, r.s2) for r in out.collect()] == [("vm-000001", 3, 642.1)]
+
+
+def test_failed_set_takes_the_latest_failures_and_labels_from_the_failure_event(spark, stats):
+    from datetime import datetime
+    from pdm.training import failed_windows
+    rows = [(m, c, GROUND, 10.0 + c) for m in ("vm-1", "vm-2", "vm-3") for c in range(1, 39)]  # kho thiếu Chu kỳ 39, 40
+    failures = spark.createDataFrame(
+        [("vm-1", datetime(2026, 10, 15, 9, 0), 40), ("vm-2", datetime(2026, 10, 15, 9, 5), 40),
+         ("vm-3", datetime(2026, 10, 15, 9, 9), 40)],
+        "machine_id STRING, failed_at TIMESTAMP, last_cycle INT")
+    out = failed_windows(readings(spark, rows), failures, stats, max_failed=2).collect()
+    assert {r.machine_id for r in out} == {"vm-2", "vm-3"}
+    by_age = {r.age: r for r in out if r.machine_id == "vm-2"}
+    assert by_age[30].rul == 10 and by_age[30].failing == 1.0   # 40 − 30, không phải 38 − 30
+    assert by_age[20].rul == 20

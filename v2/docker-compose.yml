@@ -170,7 +170,38 @@ services:
       spark-worker-2:
         condition: service_started
 
+  # Airflow 3 standalone: DAG retrain_rul gửi job huấn luyện lại lên cụm. Spark UI của job đó ở cổng 4041.
+  airflow:
+    <<: *pdm
+    command: /opt/airflow/bin/airflow standalone
+    environment:
+      # Venv của Airflow ở CUỐI PATH: standalone tìm thấy lệnh airflow, còn python3 của spark-submit vẫn là
+      # Python hệ thống có PySpark.
+      PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/airflow/bin
+      AIRFLOW_HOME: /opt/airflow-home
+      AIRFLOW__CORE__DAGS_FOLDER: /app/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://pdm:${POSTGRES_PASSWORD:-pdm}@postgres:5432/airflow
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"  # không đăng nhập: cổng chỉ mở trên localhost
+      SPARK_MASTER: spark://spark-master:7077
+      SPARK_PUBLIC_DNS: localhost
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pdm}
+    volumes:
+      - ./spark:/app
+      - ./data:/data
+      - ./models:/models
+      - airflow-home:/opt/airflow-home
+    ports:
+      - "127.0.0.1:8088:8080"
+      - "127.0.0.1:4041:4041"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      init:
+        condition: service_completed_successfully
+
 volumes:
+  airflow-home:
   kafka:
   sensor-state:
   postgres:

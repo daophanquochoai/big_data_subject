@@ -756,6 +756,72 @@
      "rawSql": "SELECT $__timeGroupAlias(window_end, '10s'), count(*) / 10.0 AS \"Dự đoán/giây\",\n  percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM written_at - window_end)) AS \"Độ trễ p50\",\n  percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM written_at - window_end)) AS \"Độ trễ p95\"\nFROM predictions WHERE $__timeFilter(window_end) GROUP BY 1 ORDER BY 1"
     }
    ]
+  },
+  {
+   "id": 14,
+   "type": "table",
+   "title": "Lịch sử Cổng kiểm định",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "pdm"
+   },
+   "description": "Mỗi lần chạy DAG retrain_rul: ứng viên được nhận khi RMSE thấp hơn và F1 không thấp hơn Mô hình đang dùng, đo trên nhóm kiểm định.",
+   "gridPos": {
+    "x": 0,
+    "y": 35,
+    "w": 24,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Kết quả"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       },
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "Được nhận": {
+            "color": "green",
+            "index": 0
+           },
+           "Không nhận": {
+            "color": "red",
+            "index": 1
+           }
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "pdm"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT validated_at AS \"Lúc\", candidate AS \"Ứng viên\", round(candidate_rmse::numeric, 2) AS \"RMSE ứng viên\",\n  round(candidate_f1::numeric, 3) AS \"F1 ứng viên\", current AS \"Đang dùng\", round(current_rmse::numeric, 2) AS \"RMSE đang dùng\",\n  round(current_f1::numeric, 3) AS \"F1 đang dùng\", CASE WHEN accepted THEN 'Được nhận' ELSE 'Không nhận' END AS \"Kết quả\"\nFROM model_validation ORDER BY validated_at DESC LIMIT 20"
+    }
+   ]
   }
  ]
 }

@@ -15,5 +15,9 @@ RUN python -c "from pyspark.sql import SparkSession; SparkSession.builder.master
        /usr/local/lib/python3.12/site-packages/pyspark/jars/ \
  && rm -rf /root/.ivy2*
 
+# Airflow trong venv riêng: bộ ràng buộc phiên bản của Airflow ghim pandas, pyarrow... khác bản job Spark dùng.
+# DAG chỉ gọi spark-submit của Python hệ thống, nên hai môi trường không cần chung thư viện.
+RUN python -m venv /opt/airflow  && /opt/airflow/bin/pip install --no-cache-dir "apache-airflow[postgres]==3.3.2"       --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.3.2/constraints-3.12.txt
+
 ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app

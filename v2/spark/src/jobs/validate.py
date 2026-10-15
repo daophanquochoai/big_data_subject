@@ -10,6 +10,7 @@ import sys
 from datetime import datetime, timezone
 
 from pdm import spark_session
+from pdm.db import JDBC_PROPS, JDBC_URL
 from pdm.gate import accepts
 from pdm.schema import MODELS_DIR
 from train import group_dataset, measure
@@ -30,7 +31,12 @@ if __name__ == "__main__":
     }
     result["accepted"] = accepts(result["candidate"], result["current"])
 
-    # shortcut: kết quả ghi ra file cạnh ứng viên; chuyển sang bảng model_validation khi có Postgres.
+    c, cur = result["candidate"], result["current"]
+    spark.createDataFrame(
+        [(candidate, c["rul_rmse"], c["failing_f1"], current, cur["rul_rmse"], cur["failing_f1"], result["accepted"])],
+        "candidate STRING, candidate_rmse DOUBLE, candidate_f1 DOUBLE, current STRING, current_rmse DOUBLE, "
+        "current_f1 DOUBLE, accepted BOOLEAN").write.jdbc(JDBC_URL, "model_validation", "append", JDBC_PROPS)
+    # Bản file cạnh ứng viên: bước rẽ nhánh của DAG đọc nó.
     with open(f"{MODELS_DIR}/{candidate}/validation.json", "w", encoding="utf-8") as f:
         json.dump(result, f, indent=1)
     print(json.dumps(result, indent=1))

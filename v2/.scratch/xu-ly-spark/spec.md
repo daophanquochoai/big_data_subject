@@ -134,7 +134,8 @@ Bảng tạo bằng script khởi tạo của Postgres. Database `airflow` cũng
 - `validate.py`: đo ứng viên và Mô hình đang dùng trên nhóm kiểm định; ghi một dòng `model_validation`. Quy tắc Cổng kiểm định như v1 (RMSE thấp hơn hẳn và F1 không thấp hơn).
 - DAG `retrain_rul`: `build_training_set >> train >> validate >> branch >> [promote, keep_current]`; mỗi bước `spark-submit --master spark://spark-master:7077 --conf spark.cores.max=2`; lịch hằng ngày, chạy tay được; tham số khi chạy tay: `max_failed`, `fraction` (để tạo một lần bị từ chối).
 - `evaluate_test.py`: học một phiên bản trên cả nhóm gốc; mỗi Máy của tập test chính thức lấy cửa sổ cuối (bỏ ngưỡng 20 Bản tin); RMSE gộp và từng tập con so với `RUL_FD00x.txt`; precision, recall của mô hình phân lớp. Ghi kết quả ra `models/<phiên bản>/test_metrics.json`.
-- Phương án lùi: Airflow 3 trục trặc quá nửa ngày thì dùng 2.11; không cài chung với PySpark được thì tách image Airflow và gọi `spark-submit` qua `docker exec` vào `spark`.
+- Airflow 3.3.2 cài trong venv riêng `/opt/airflow` của image `pdm` (bộ ràng buộc phiên bản của Airflow ghim `pandas`, `pyarrow` khác bản job Spark dùng); venv nằm cuối `PATH` để `spark-submit` vẫn dùng Python hệ thống. Không đăng nhập (`SIMPLE_AUTH_MANAGER_ALL_ADMINS`), vì cổng chỉ mở trên localhost.
+- DAG tự đặt tên phiên bản theo `run_after` của lần chạy và truyền vào `train.py --version`, `validate.py`; bước rẽ nhánh đọc `models/<phiên bản>/validation.json`. `max_active_runs=1` để hai lần huấn luyện không tranh 2 core.
 
 ### Grafana
 

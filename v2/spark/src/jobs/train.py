@@ -1,7 +1,10 @@
 """Huấn luyện một phiên bản mới: mô hình hồi quy RUL và mô hình phân lớp Sắp hỏng.
 
-Dùng: train.py [tỷ_lệ]   (phần nhóm huấn luyện gốc đem học, mặc định 1.0)
+Dùng: train.py [tỷ_lệ] [--training-set <thư mục Parquet>] [--version <tên>]
+  tỷ_lệ: phần số Máy đem học (mặc định 1.0), của nhóm huấn luyện gốc hoặc của tập do DAG dựng.
+  --version: DAG tự đặt tên để các bước sau biết phiên bản; mặc định theo giờ hiện tại.
 """
+import argparse
 import json
 import os
 import random
@@ -15,10 +18,10 @@ from pyspark.ml.regression import GBTRegressor
 from pyspark.sql import functions as F
 
 from pdm import spark_session
-from pdm.features import normalize
-from pdm.labels import FAILING_WITHIN, RUL_CAP, with_labels
+from pdm.labels import FAILING_WITHIN, RUL_CAP
 from pdm.schema import MODELS_DIR, NORM_DIR, read_train
-from pdm.windows import FEATURES, MIN_READINGS, SLIDE, WAIT, WINDOW, spark_windows
+from pdm.training import labeled_windows
+from pdm.windows import FEATURES, MIN_READINGS, SLIDE, WAIT, WINDOW
 
 PARAMS = {"maxIter": 50, "maxDepth": 5, "stepSize": 0.1, "seed": 42}
 SEED = 42
@@ -26,8 +29,7 @@ SEED = 42
 
 def dataset(readings, stats):
     """Cửa sổ đủ Bản tin của các Máy đã chạy tới lúc hỏng, gắn nhãn theo Chu kỳ cuối của từng Máy."""
-    last = readings.groupBy("machine_id").agg(F.max("cycle").alias("last_cycle"))
-    return with_labels(spark_windows(normalize(readings, stats)), last)
+    return labeled_windows(readings, stats, readings.groupBy("machine_id").agg(F.max("cycle").alias("last_cycle")))
 
 
 def group_dataset(spark, group, fraction=1.0):
@@ -69,10 +71,23 @@ def pipeline(name, estimator):
 
 
 if __name__ == "__main__":
-    fraction = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0
+    p = argparse.ArgumentParser()
+    p.add_argument("fraction", nargs="?", type=float, default=1.0)
+    p.add_argument("--training-set")
+    p.add_argument("--version", default=datetime.now(timezone.utc).strftime("v%Y%m%dT%H%M%S"))
+    args = p.parse_args()
+    fraction = args.fraction
     assert 0 < fraction <= 1, f"tỷ lệ phải trong (0, 1], nhận {fraction}"
     spark = spark_session("train")
-    train = group_dataset(spark, "train", fraction).cache()
+    if args.training_set:
+        train = spark.read.parquet(args.training_set)
+        if fraction < 1:  # cố ý học ít, để thử một lần Cổng kiểm định từ chối
+            machines = sorted(r.machine_id for r in train.select("machine_id").distinct().collect())
+            random.Random(SEED).shuffle(machines)
+            train = train.where(F.col("machine_id").isin(machines[:max(1, round(fraction * len(machines)))]))
+    else:
+        train = group_dataset(spark, "train", fraction)
+    train = train.cache()
     val = group_dataset(spark, "validation").cache()
 
     rul = pipeline("rul", GBTRegressor(
@@ -81,7 +96,7 @@ if __name__ == "__main__":
         featuresCol="failing_features", labelCol="failing", predictionCol="failing_pred", **PARAMS
     ).setRawPredictionCol("failing_raw").setProbabilityCol("failing_prob")).fit(train)
 
-    version = datetime.now(timezone.utc).strftime("v%Y%m%dT%H%M")
+    version = args.version
     vdir = f"{MODELS_DIR}/{version}"
     rul.save(f"{vdir}/rul")
     failing.save(f"{vdir}/failing")
@@ -95,7 +110,7 @@ if __name__ == "__main__":
         "measured_on": "nhóm kiểm định",
         **measured,
         "rul_rmse_constant_baseline": baseline,
-        "train": {"fraction": fraction, "machines": train.select("machine_id").distinct().count(), "windows": train.count()},
+        "train": {"fraction": fraction, "training_set": args.training_set, "machines": train.select("machine_id").distinct().count(), "windows": train.count()},
         "validation": {"machines": val.select("machine_id").distinct().count(), "windows": val.count()},
         "params": PARAMS,
         "labels": {"rul_cap": RUL_CAP, "failing_within": FAILING_WITHIN},
