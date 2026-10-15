@@ -116,3 +116,29 @@ def test_failed_set_takes_the_latest_failures_and_labels_from_the_failure_event(
     by_age = {r.age: r for r in out if r.machine_id == "vm-2"}
     assert by_age[30].rul == 10 and by_age[30].failing == 1.0   # 40 − 30, không phải 38 − 30
     assert by_age[20].rul == 20
+
+
+@pytest.fixture(scope="session")
+def ranges(spark):
+    from pdm.cleaning import valid_ranges
+    from pdm.schema import read_train
+    return valid_ranges(read_train(spark))
+
+
+def test_out_of_range_values_become_missing_and_in_range_values_stay(spark, ranges):
+    from pdm.cleaning import mask_out_of_range
+    from pdm.schema import ALL_SENSORS, read_train
+    real = read_train(spark).limit(400).toPandas()
+    rows = []
+    for i, c in enumerate(ALL_SENSORS):  # mỗi cột hỏng theo cả hai kiểu của bộ giả lập
+        for broken in (-9999.0, real.at[i, c] * 10):
+            r = real.iloc[i].to_dict()
+            r[c] = broken
+            rows.append((c, r))
+    import pandas as pd
+    df = spark.createDataFrame(pd.concat([pd.DataFrame([r for _, r in rows]), real.iloc[100:400]], ignore_index=True))
+    out = mask_out_of_range(df, ranges).toPandas()
+    for k, (c, _) in enumerate(rows):
+        assert out[c].isna().iloc[k], f"{c} không bị bắt"
+        assert out.iloc[k][ALL_SENSORS].isna().sum() == 1  # chỉ cột hỏng thành rỗng, các cột khác của Bản tin giữ
+    assert not out.iloc[len(rows):][ALL_SENSORS].isna().any().any(), "số đo thật bị lọc nhầm"

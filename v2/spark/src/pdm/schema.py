@@ -22,7 +22,7 @@ MESSAGE_SCHEMA = "machine_id STRING, cycle INT, event_time TIMESTAMP, " + ", ".j
     f"{c} DOUBLE" for c in SETTINGS + ALL_SENSORS)
 
 
-def read_train(spark, subsets=SUBSETS, raw_dir=RAW_DIR):
+def read_train(spark, subsets=SUBSETS, raw_dir=RAW_DIR, kind="train"):  # kind="test": tập test chính thức
     """Bản tin của các Máy train, cùng dạng với Bản tin trên luồng.
 
     Số máy trùng nhau giữa các tập nên mã máy ghép từ tên tập và số máy.
@@ -32,7 +32,7 @@ def read_train(spark, subsets=SUBSETS, raw_dir=RAW_DIR):
         # File có dấu cách thừa ở cuối dòng nên tách theo khoảng trắng thay vì đọc CSV.
         v = F.split(F.trim("value"), r"\s+")
         values = [v[i + 2].cast("double").alias(c) for i, c in enumerate(SETTINGS + ALL_SENSORS)]
-        return spark.read.text(f"{raw_dir}/train_{subset}.txt").select(
+        return spark.read.text(f"{raw_dir}/{kind}_{subset}.txt").select(
             F.concat(F.lit(f"{subset}-"), F.lpad(v[0], 3, "0")).alias("machine_id"),
             v[1].cast("int").alias("cycle"),
             F.timestamp_seconds(v[1].cast("int")).alias("event_time"),

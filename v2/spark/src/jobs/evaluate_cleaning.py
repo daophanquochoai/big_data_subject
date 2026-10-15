@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from pyspark.sql import functions as F
 
 from pdm import spark_session
-from pdm.schema import LAKE_DIR, MESSAGE_SCHEMA
+from pdm.schema import ALL_SENSORS, LAKE_DIR, MESSAGE_SCHEMA
 
 TRUTH_SCHEMA = MESSAGE_SCHEMA + ", truth STRUCT<rul: INT, method: STRING, fault: STRING>"
 
@@ -33,6 +33,18 @@ if __name__ == "__main__":
     lake = spark.read.parquet(f"{LAKE_DIR}/readings").where(in_range).cache()
 
     faults = {r.fault or "none": r["count"] for r in sent.groupBy(F.col("truth.fault").alias("fault")).count().collect()}
+    is_masked = F.greatest(*[F.col(c).isNull().cast("int") for c in ALL_SENSORS]) == 1
+    masked = lake.where(is_masked).count()
+    # Đối chiếu từng dòng: dòng bị xóa giá trị mà đáp án không phải bad_value là bắt nhầm số đo thật;
+    # Bản tin bad_value mà dòng kho không bị xóa gì là bỏ sót.
+    truth = sent.where(F.col("truth.fault").isNull() | (F.col("truth.fault") != "duplicate")).select(
+        "machine_id", "cycle", F.col("truth.fault").alias("fault"))
+    joined = lake.withColumn("masked", is_masked).join(truth, ["machine_id", "cycle"])
+    false_alarms = joined.where(F.col("masked") & (F.coalesce(F.col("fault"), F.lit("")) != "bad_value")).count()
+    missed = joined.where(~F.col("masked") & (F.col("fault") == "bad_value")).count()
+    # Bản tin bị mất không bao giờ vào Kafka; bản trùng phải bị khử; Bản tin trễ (≤ late_max_s của bộ giả lập,
+    # mặc định 5 giây) nằm trong watermark 10 giây nên vẫn vào kho.
+    expected = sent.count() - faults.get("duplicate", 0)
     report = {
         "range": [start.isoformat(), end.isoformat()],
         "kafka_messages": sent.count(),
@@ -41,5 +53,15 @@ if __name__ == "__main__":
         "lake_rows": lake.count(),
         "lake_distinct_machine_cycle": lake.select("machine_id", "cycle").distinct().count(),
         "lake_rows_not_in_kafka": lake.select("machine_id", "cycle").subtract(sent.select("machine_id", "cycle")).count(),
+        "expected_lake_rows": expected,
+        "lake_rows_with_masked_value": masked,
+        "expected_masked": faults.get("bad_value", 0),
+        "masked_but_not_bad_value": false_alarms,
+        "bad_value_missed": missed,
     }
+    # Bắt nhầm vài số đo thật nằm ngoài miền nới 10% (dữ liệu tổng hợp có thể vượt khoảng của nhóm gốc) thì
+    # chấp nhận và báo tỷ lệ; bỏ sót lỗi hay sai số dòng kho thì không.
+    report["false_alarm_rate"] = false_alarms / max(report["lake_rows"], 1)
+    report["ok"] = (report["lake_rows"] == expected and report["lake_distinct_machine_cycle"] == expected
+                    and missed == 0 and report["lake_rows_not_in_kafka"] == 0)
     print(json.dumps(report, indent=1))

@@ -69,6 +69,16 @@ def static_windows(pdf, min_readings=MIN_READINGS):
                     range(SLIDE, int(cycles.max()) + 1, SLIDE), min_readings)
 
 
+def last_window(pdf):
+    """Cửa sổ kết thúc đúng ở Chu kỳ cuối của Máy, không cần đủ 20 Bản tin: đo trên tập test chính thức
+    (Máy test bị cắt ở Chu kỳ bất kỳ, có máy chỉ 19 Chu kỳ)."""
+    if pdf.empty:
+        return EMPTY
+    cycles, times, values = _arrays(pdf)
+    order = np.argsort(cycles)
+    return _windows(pdf["machine_id"].iloc[0], cycles[order], times[order], values[order], [int(cycles.max())], 1)
+
+
 def advance(state, new):
     """Chế độ luồng, một bước cho một máy: (trạng thái cũ, Bản tin mới) -> (trạng thái mới, các cửa sổ phát ra).
 

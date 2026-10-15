@@ -128,3 +128,10 @@ def test_state_round_trip_keeps_event_times_exactly():
     _, out = advance(back, life(cycles=range(31, 41)).assign(event_time=pd.Timestamp("2026-10-14T17:42")))
     at30 = pdf.loc[pdf.cycle == 30, "event_time"].iloc[0]
     assert out.loc[out.age == 30, "window_end_us"].iloc[0] == at30.value // 1000
+
+
+def test_last_window_ends_at_the_last_cycle_even_with_few_readings():
+    from pdm.windows import last_window
+    out = last_window(life(cycles=range(1, 20)))  # 19 Chu kỳ như máy ngắn nhất của FD004 test
+    assert list(out.age) == [19] and list(out.n_readings) == [19]
+    assert out.s2_mean.iloc[0] == pytest.approx(10.0)

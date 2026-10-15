@@ -10,12 +10,12 @@ from pyspark.ml.functions import vector_to_array
 from pyspark.sql import functions as F
 
 from pdm import spark_session
-from pdm.cleaning import parse
+from pdm.cleaning import mask_out_of_range, parse, valid_ranges
 from pdm.db import JDBC_PROPS, JDBC_URL, insert_ignore
 from pdm.features import normalize
 from pdm.orders import new_orders
-from pdm.schema import LAKE_DIR, MODELS_DIR, NORM_DIR, SENSORS
-from pdm.windows import stream_windows
+from pdm.schema import LAKE_DIR, MODELS_DIR, NORM_DIR, SENSORS, read_train
+from pdm.windows import FEATURES, stream_windows
 
 CORES = 2  # chừa 2 trong 4 core của cụm cho job huấn luyện lại
 KAFKA = os.environ.get("KAFKA_BOOTSTRAP", "kafka:9092")
@@ -39,7 +39,8 @@ def current_models():
 def score(windows, _batch_id):
     m = current_models()
     # cache: lô được dùng hai lần (dự đoán, Lệnh bảo trì); không cache thì toán tử có trạng thái chạy lại.
-    scored = (m["failing"].transform(m["rul"].transform(windows))
+    # Cửa sổ có đặc trưng rỗng (cả cửa sổ mất một cảm biến sau làm sạch) thì bỏ: mô hình không nhận giá trị rỗng.
+    scored = (m["failing"].transform(m["rul"].transform(windows.dropna(subset=FEATURES)))
               .select("machine_id", "window_end", "age", "rul_pred",
                       vector_to_array("failing_prob")[1].alias("failing_prob"), F.lit(m["version"]).alias("model_version"))
               .cache())
@@ -79,13 +80,18 @@ if __name__ == "__main__":
     with open(f"{NORM_DIR}/stats.json") as f:
         stats = spark.createDataFrame(json.load(f))
 
-    readings = parse(kafka(spark, "sensor.raw"))
+    with open(f"{NORM_DIR}/groups.json") as f:
+        base = json.load(f)["train"]
+    ranges = valid_ranges(read_train(spark).where(F.col("machine_id").isin(base)))
+    readings = mask_out_of_range(parse(kafka(spark, "sensor.raw")), ranges)
     windows = stream_windows(normalize(readings, stats).select("machine_id", "cycle", "event_time", *SENSORS))
     (windows.writeStream.queryName("cham_diem").outputMode("append").foreachBatch(score)
      .option("checkpointLocation", f"{CHECKPOINTS}/scoring").trigger(processingTime="5 seconds").start())
 
     # Kho Bản tin đã làm sạch, cho huấn luyện lại. File sink: đúng một lần; ghi thưa để ít file nhỏ.
-    (readings.withColumn("date", F.to_date("event_time")).writeStream.queryName("kho_ban_tin")
+    # Khử trùng trong watermark 10 giây: Bản tin trễ hơn thế không vào kho (bộ giả lập mặc định trễ tối đa 5 giây).
+    (readings.withWatermark("event_time", "10 seconds").dropDuplicatesWithinWatermark(["machine_id", "cycle"])
+     .withColumn("date", F.to_date("event_time")).writeStream.queryName("kho_ban_tin")
      .format("parquet").option("path", f"{LAKE_DIR}/readings").partitionBy("date")
      .option("checkpointLocation", f"{CHECKPOINTS}/lake_readings").trigger(processingTime="60 seconds").start())
 
