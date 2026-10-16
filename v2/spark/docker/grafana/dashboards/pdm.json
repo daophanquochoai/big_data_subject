@@ -324,7 +324,7 @@
     "type": "grafana-postgresql-datasource",
     "uid": "pdm"
    },
-   "description": "Mỗi khoảng 30 giây: số Máy theo mức của các dự đoán trong khoảng đó.",
+   "description": "Mỗi khoảng 30 giây: số Máy theo mức của các dự đoán trong khoảng đó. Máy đổi mức giữa khoảng thì được đếm ở cả hai mức.",
    "gridPos": {
     "x": 16,
     "y": 5,
@@ -407,7 +407,7 @@
    "id": 7,
    "type": "stat",
    "title": "Lệnh bảo trì đang mở",
-   "description": "Lệnh tạo trong khoảng thời gian đang xem, của Máy chưa hỏng.",
+   "description": "Lệnh của các Máy còn đang được theo dõi (có dự đoán trong 2 phút) và chưa hỏng.",
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "pdm"
@@ -449,7 +449,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT count(*) AS value FROM maintenance_orders o WHERE $__timeFilter(o.created_at) AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = o.machine_id)"
+     "rawSql": "SELECT count(*) AS value FROM maintenance_orders o WHERE NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = o.machine_id) AND EXISTS (SELECT 1 FROM predictions p WHERE p.machine_id = o.machine_id AND p.window_end > now() - interval '2 minutes')"
     }
    ]
   },
@@ -663,7 +663,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT ((b - 1) * 10)::text AS \"Báo trước (Chu kỳ)\", count(*) AS \"Số máy\"\nFROM (SELECT width_bucket(f.last_cycle - o.cycle, 0, 200, 20) AS b\n      FROM failures f JOIN maintenance_orders o USING (machine_id) WHERE $__timeFilter(f.failed_at)) t\nGROUP BY b ORDER BY b"
+     "rawSql": "SELECT CASE WHEN b > 20 THEN '≥200' ELSE ((b - 1) * 10)::text END AS \"Báo trước (Chu kỳ)\", count(*) AS \"Số máy\"\nFROM (SELECT width_bucket(f.last_cycle - o.cycle, 0, 200, 20) AS b\n      FROM failures f JOIN maintenance_orders o USING (machine_id) WHERE $__timeFilter(f.failed_at)) t\nGROUP BY b ORDER BY b"
     }
    ]
   },

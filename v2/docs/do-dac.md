@@ -91,7 +91,7 @@ Không có Lỗi chèn: kho khớp Kafka tuyệt đối (2.980.000 Bản tin tro
 
 ## 8. Lệnh bảo trì
 
-Trong 15 phút ở 5.000/giây: 95,9% Máy hỏng (có ít nhất một dự đoán) đã có Lệnh bảo trì trước khi hỏng; trung vị báo trước 52 Chu kỳ. RMSE trên Máy ảo đã hỏng theo phương pháp sinh: `gauss` 20,3, `blend` 21,3, `parametric` 25,0 (`parametric` khó dự đoán nhất).
+Trong 15 phút ở 5.000/giây: 95,9% Máy hỏng (có ít nhất một dự đoán) đã có Lệnh bảo trì trước khi hỏng; trung vị báo trước 52 Chu kỳ. RMSE trên Máy ảo đã hỏng theo phương pháp sinh, so với RUL thật chặn ở 125: `gauss` 20,3, `blend` 21,3, `parametric` 25,0 (`parametric` khó dự đoán nhất).
 
 ## 9. Phục hồi sau khi tắt job luồng
 

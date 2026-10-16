@@ -31,7 +31,7 @@ Mang mã v1 sang `v2/spark/` rồi sửa. Toàn bộ thiết kế v1 được d�
 10. Là thành viên nhóm, tôi muốn Bản tin đã làm sạch và sự kiện hỏng được lưu vào kho Parquet, để huấn luyện lại.
 11. Là thành viên nhóm, tôi muốn DAG Airflow huấn luyện lại trên nhóm gốc cộng các Máy ảo đã hỏng, qua Cổng kiểm định, và job luồng tự dùng mô hình mới mà không khởi động lại.
 12. Là thành viên nhóm, tôi muốn xem Spark nhận dữ liệu từ Kafka và xử lý ra sao: tốc độ nhận, tốc độ xử lý, thời gian mỗi lô, số trạng thái, offset, trên Spark UI.
-13. Là thành viên nhóm, tôi muốn xem topic, partition, Bản tin và độ trễ đọc của Spark trên một giao diện Kafka.
+13. Là thành viên nhóm, tôi muốn xem topic, partition, Bản tin trên một giao diện Kafka. (Độ trễ đọc của Spark không hiện ở Kafka UI vì Spark tự giữ offset trong checkpoint, không commit vào consumer group; xem offset từng lô ở tab Structured Streaming của Spark UI.)
 14. Là thành viên nhóm, tôi muốn mở được Spark master, từng worker, Airflow, Grafana, Kafka UI, bộ giả lập và kết nối Postgres từ máy, không phải vào trong container.
 15. Là người vận hành, tôi muốn dashboard cho biết tổng số thiết bị, bao nhiêu cần kiểm tra gấp, trung bình, bình thường.
 16. Là người vận hành, tôi muốn chọn nhiều thiết bị và xem đường RUL dự đoán của chúng theo thời gian.
@@ -73,7 +73,7 @@ Mọi dịch vụ nằm trong `v2/docker-compose.yml`. Mọi cổng chỉ mở t
 
 ### Khởi tạo
 
-Giữ `prepare_data.py` và `train.py` của v1: chia 709 máy theo máy, hạt giống cố định, 70% huấn luyện gốc / 10% kiểm định / 20% phát lại; bảng thống kê chuẩn hóa từ nhóm gốc (6 điều kiện × 16 cảm biến); phiên bản đầu học 20% nhóm gốc. Ghi `models/norm_stats/{groups.json, stats.json}`, `models/<phiên bản>/`, `models/current.json`. `init` bỏ qua nếu `current.json` đã có. Thêm vào `norm_stats/` bảng miền hợp lệ (min, max từng cột của nhóm gốc) dùng cho làm sạch.
+Giữ `prepare_data.py` và `train.py` của v1: chia 709 máy theo máy, hạt giống cố định, 70% huấn luyện gốc / 10% kiểm định / 20% phát lại; bảng thống kê chuẩn hóa từ nhóm gốc (6 điều kiện × 16 cảm biến); phiên bản đầu học 20% nhóm gốc. Ghi `models/norm_stats/{groups.json, stats.json}`, `models/<phiên bản>/`, `models/current.json`. `init` bỏ qua nếu `current.json` đã có. Miền hợp lệ (min, max từng cột của nhóm gốc) không lưu file: job luồng tính lại từ C-MAPSS lúc khởi động (vài giây), nên luôn khớp với `groups.json`.
 
 ### Đặc trưng cửa sổ theo Chu kỳ
 
@@ -86,6 +86,8 @@ Giữ `prepare_data.py` và `train.py` của v1: chia 709 máy theo máy, hạt 
   - Phát cửa sổ e (e chia hết cho 5, lớn hơn cửa sổ cuối đã phát) khi Chu kỳ lớn nhất đã thấy ≥ e + 5. Bản tin trễ vẫn được nhận nếu còn cửa sổ tương lai cần nó (Chu kỳ > cửa sổ cuối đã phát − 25); trễ hơn thì bỏ. Cửa sổ đã phát không phát lại.
   - Máy không có Bản tin trong 120 giây thì xóa trạng thái.
   - Hệ quả: 5–9 Chu kỳ cuối đời của mỗi máy không được chấm.
+  - Giới hạn: độ chờ tính bằng Chu kỳ còn độ trễ của Bản tin tính bằng giây. Ở k Chu kỳ/giây, Bản tin trễ d giây là trễ k·d Chu kỳ; quá 25 Chu kỳ thì không vào cửa sổ chấm điểm (kho vẫn nhận nếu trễ ≤ 10 giây). Ở k = 1 và độ trễ tối đa mặc định 5 giây thì không mất gì.
+  - Bộ giả lập dừng quá 2 phút thì trạng thái mọi máy bị xóa; chạy lại thì mỗi máy cần 20 Bản tin mới trước dự đoán đầu tiên.
 - Mỗi dòng đặc trưng mang thêm `window_end` = `event_time` lớn nhất trong cửa sổ. Bên trong hàm pandas, nó là số nguyên micro giây và đầu ra là một khối số thực (dựng DataFrame theo từng cột tốn gấp bốn); lớp bọc Spark đổi lại thành cột thời điểm. Trạng thái lưu thời điểm bằng số nguyên micro giây: số giây kiểu số thực làm lệch tới nano giây và Arrow từ chối ghi.
 
 ### Làm sạch
@@ -145,15 +147,15 @@ Biến: `machine` (chọn nhiều; danh sách các máy có dự đoán trong 15
 
 | Ô | Loại | Nguồn | Lát |
 |---|---|---|---|
-| Tổng thiết bị (có dự đoán trong 60 giây) | stat | `predictions` | 1 |
+| Tổng thiết bị (có dự đoán trong 2 phút và chưa hỏng; 2 phút để ở k thấp, khi mỗi máy chỉ có dự đoán vài chục giây một lần, vẫn đếm đủ) | stat | `predictions` | 1 |
 | Kiểm tra gấp / Trung bình / Bình thường | 3 stat, đỏ / cam / xanh | dự đoán mới nhất mỗi máy | 1 |
-| RUL dự đoán theo thời gian của các máy đã chọn | time series, dải nền đỏ < `$urgent`, cam < `$medium` | `predictions` | 1 |
+| RUL dự đoán theo thời gian của các máy đã chọn | time series, dải nền đỏ < 30, cam < 60 (cố định: ngưỡng tô nền của Grafana không nhận biến) | `predictions` | 1 |
 | Số thiết bị theo mức theo thời gian | time series xếp chồng | `predictions` | 1 |
 | Lệnh bảo trì đang mở | stat | `maintenance_orders` trừ máy đã hỏng | 2 |
 | Đã hỏng trong khoảng đang xem | stat | `failures` | 2 |
 | Thiết bị cần kiểm tra: mã, mức, RUL, xác suất, Chu kỳ, Chu kỳ đề xuất và còn bao nhiêu Chu kỳ, phiên bản; gấp trước; link thêm máy vào biến `machine` | bảng | `predictions` ghép `maintenance_orders` | 2 |
-| Lệnh bảo trì có kịp không: tỷ lệ máy hỏng đã có lệnh; phân bố số Chu kỳ từ lúc ra lệnh tới hỏng; số lệnh quá sớm | stat + histogram | `failures` ghép `maintenance_orders` | 2 |
-| Sai số RUL theo phương pháp sinh: RMSE trên máy đã hỏng, RUL thật = `last_cycle` − `window_end_cycle` | bar | `predictions` ghép `failures` | 2 |
+| Lệnh bảo trì có kịp không: tỷ lệ máy hỏng đã có lệnh; phân bố số Chu kỳ từ lúc ra lệnh tới hỏng; số lệnh quá sớm (ra hơn 120 Chu kỳ, tức gấp đôi ngưỡng Sắp hỏng, trước khi hỏng) | stat + histogram | `failures` ghép `maintenance_orders` | 2 |
+| Sai số RUL theo phương pháp sinh: RMSE trên máy đã hỏng, RUL thật = `last_cycle` − `window_end_cycle`, chặn ở 125 như nhãn huấn luyện (mô hình cố ý không phân biệt RUL trên 125) | bar | `predictions` ghép `failures` | 2 |
 | Dự đoán mỗi giây và độ trễ p50, p95 (`written_at` − `window_end`) | time series | `predictions` | 2 |
 | Lịch sử Cổng kiểm định | bảng | `model_validation` | 3 |
 

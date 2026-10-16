@@ -23,7 +23,7 @@ Lần đầu, `init` chia 709 Máy thành ba nhóm, tính bảng thống kê chu
 | http://localhost:4040/StreamingQuery/ | Spark UI của job luồng: tốc độ nhận từ Kafka, tốc độ xử lý, thời gian mỗi lô của từng truy vấn |
 | http://localhost:8080 | Spark master: 2 worker, ứng dụng đang chạy |
 | http://localhost:8081, :8082 | Hai Spark worker và executor của chúng |
-| http://localhost:8085 | Kafka UI: topic, partition, Bản tin, lag của job Spark |
+| http://localhost:8085 | Kafka UI: topic, partition, Bản tin (Spark giữ offset trong checkpoint nên không có lag ở đây; xem offset từng lô ở Spark UI) |
 | http://localhost:8088 | Airflow: DAG `retrain_rul` (huấn luyện lại), không cần đăng nhập. Chạy tay với tham số `fraction` < 1 để thử một lần bị Cổng kiểm định từ chối |
 | http://localhost:4041 | Spark UI của job huấn luyện do Airflow gửi lên cụm (chỉ có khi job đang chạy) |
 | `localhost:5432` | Postgres, database `pdm`, người dùng `pdm` / `$POSTGRES_PASSWORD` (mặc định `pdm`) |

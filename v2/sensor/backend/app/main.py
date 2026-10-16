@@ -39,7 +39,7 @@ def build():
     # Có bảng chia nhóm của phần Spark thì chỉ phát lại nhóm phát lại, để mô hình không "thấy trước" dữ liệu luồng.
     groups = Path(os.environ.get("GROUPS_FILE", "/models/norm_stats/groups.json"))
     machines = set(json.loads(groups.read_text())["replay"]) if groups.exists() else None
-    logging.info("nguồn: %s", f"{len(machines)} Máy của nhóm phát lại" if machines else "mọi Máy train")
+    logging.info("nguồn: %s", "mọi Máy train" if machines is None else f"{len(machines)} Máy của nhóm phát lại")
     ds = load_dataset(os.environ.get("DATA_DIR", "/data/raw/cmapss"), machines)
     parametric_model(ds)  # khớp một lần lúc khởi động, không để máy parametric đầu tiên làm chậm một nhịp
     sink = KafkaSink(os.environ.get("KAFKA_BOOTSTRAP", "kafka:9092"))
