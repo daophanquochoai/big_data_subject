@@ -2,6 +2,7 @@
 
 Thiết kế gốc: [`../v1/docs/architecture.md`](../v1/docs/architecture.md). Spec của v2:
 [bộ giả lập cảm biến](.scratch/gia-lap-cam-bien/spec.md), [phần xử lý Spark](.scratch/xu-ly-spark/spec.md).
+Số đo cho báo cáo: [`docs/do-dac.md`](docs/do-dac.md).
 
 ## Dựng
 

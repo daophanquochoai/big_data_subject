@@ -73,7 +73,8 @@ if __name__ == "__main__":
         "spark.cores.max": str(CORES),
         "spark.executor.cores": "1",
         # Khóa số kho trạng thái lúc chạy lần đầu; đổi giá trị này phải xóa checkpoint.
-        "spark.sql.shuffle.partitions": str(CORES),
+        # Lát 5 đo lại với 200 (mặc định của Spark) bằng biến SHUFFLE_PARTITIONS, trên checkpoint riêng.
+        "spark.sql.shuffle.partitions": os.environ.get("SHUFFLE_PARTITIONS", str(CORES)),
         "spark.ui.enabled": "true",  # tab Structured Streaming: tốc độ nhận từ Kafka, tốc độ xử lý, thời gian lô
         "spark.ui.showConsoleProgress": "false",
     })
