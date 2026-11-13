@@ -1,5 +1,11 @@
 # Nền tảng bảo trì dự đoán, v2
 
+Huấn luyện phân tán qua Airflow: [khởi chạy và giao diện theo dõi](training/README.md). Thiết kế [một máy nhiều GPU, Kubernetes và Slurm](../docs/airflow-distributed-training-deployment.md).
+
+Training Control đã tách khỏi sensor: <http://localhost:8001/>. Hiện chạy DDP bằng Docker local qua Airflow; phần Máy train/SSH đã được gỡ theo yêu cầu.
+
+Giải thích DDP và so sánh train tập trung: [hướng dẫn train DDP](../docs/huong-dan-train-ddp.md).
+
 Thiết kế gốc: [`../v1/docs/architecture.md`](../v1/docs/architecture.md). Spec của v2:
 [bộ giả lập cảm biến](.scratch/gia-lap-cam-bien/spec.md), [phần xử lý Spark](.scratch/xu-ly-spark/spec.md).
 Số đo cho báo cáo: [`docs/do-dac.md`](docs/do-dac.md).
