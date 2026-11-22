@@ -8,9 +8,10 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from app.api import router
+from app.api import rest, ws
 from app.kafka_sink import KafkaSink
 from app.runner import Runner
+from app.scenarios import ScenarioStore
 from app.settings import Settings
 from engine.data import load_dataset
 from engine.generators import parametric_model
@@ -18,7 +19,7 @@ from engine.generators import parametric_model
 STATIC = Path(__file__).resolve().parents[1] / "static"  # bản build của FE, chép vào lúc build image
 
 
-def create_app(runner, run_loop=False):
+def create_app(runner, scenarios, run_loop=False):
     @asynccontextmanager
     async def lifespan(_app):
         stop = threading.Event()
@@ -28,7 +29,8 @@ def create_app(runner, run_loop=False):
         stop.set()
 
     app = FastAPI(title="Bộ giả lập cảm biến", lifespan=lifespan)
-    app.include_router(router(runner))
+    app.include_router(rest.router(runner, scenarios))
+    app.include_router(ws.router(runner))
     if STATIC.is_dir():
         app.mount("/", StaticFiles(directory=STATIC, html=True), name="ui")
     return app
@@ -46,4 +48,4 @@ def build():
     sink = KafkaSink(settings.kafka_bootstrap, settings.kafka_linger_ms)
     sink.ensure_topics(settings.topics, settings.kafka_replication_factor)
     runner = Runner(ds, sink, settings.state_dir, settings.readings_topic, settings.failures_topic)
-    return create_app(runner, run_loop=True)
+    return create_app(runner, ScenarioStore(settings.state_dir / "scenarios"), run_loop=True)

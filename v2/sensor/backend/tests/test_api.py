@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.kafka_sink import MemorySink
 from app.main import create_app
+from app.scenarios import ScenarioStore
 from tests.conftest import new_runner
 
 NOW = datetime(2026, 10, 15, 9, 30, 12, 400000, tzinfo=timezone.utc)
@@ -16,8 +17,8 @@ def runner(ds, tmp_path):
 
 
 @pytest.fixture
-def client(runner):
-    return TestClient(create_app(runner))
+def client(runner, tmp_path):
+    return TestClient(create_app(runner, ScenarioStore(tmp_path / "scenarios")))
 
 
 @pytest.mark.parametrize("body", [

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from engine.data import COLUMNS, INFORMATIVE
+from engine.data import COLUMNS, add_noise
 from engine.faults import FaultInjector
 from engine.generators import generate
 
@@ -66,8 +66,7 @@ class Fleet:
 
         rows = np.array([m.life.data[m.pos] for m in emitting])
         sigma = np.array([m.sigma[m.pos] for m in emitting])
-        # Luôn bốc nhiễu kể cả khi noise = 0, để đổi mức nhiễu không làm lệch phần còn lại của chuỗi ngẫu nhiên.
-        rows[:, INFORMATIVE] += self.rng.standard_normal(sigma.shape) * sigma * cfg.noise
+        add_noise(rows, sigma, cfg.noise, self.rng)
 
         messages, failures, failed = [], [], []
         for m, row in zip(emitting, rows.tolist()):

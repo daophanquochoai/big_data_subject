@@ -63,6 +63,12 @@ class Dataset:
         return self.sigma[self.conditions(data)]
 
 
+def add_noise(rows, sigma, noise, rng):
+    """Cộng N(0, (noise·σ)²) vào cảm biến mang thông tin, ngay trên rows. Luôn bốc kể cả khi noise = 0,
+    để đổi mức nhiễu không làm lệch phần còn lại của chuỗi ngẫu nhiên."""
+    rows[:, INFORMATIVE] += rng.standard_normal(sigma.shape) * sigma * noise
+
+
 def load_dataset(data_dir, machines=None):
     """machines: chỉ giữ các Máy này làm nguồn (ví dụ nhóm phát lại do phần Spark chia); None là mọi Máy."""
     sources = {}
