@@ -72,7 +72,7 @@ def router(runner: Runner, scenarios: ScenarioStore) -> APIRouter:
         if m is None:
             raise HTTPException(404, "Máy ảo không còn sống")
         return {"id": m.id, "method": m.life.method, "base": m.life.base, "params": m.life.params,
-                "cycle": m.pos, "columns": COLUMNS, "lifecycle": m.life.data.tolist()}
+                "cycle": m.cycle, "columns": COLUMNS, "lifecycle": m.life.data.tolist()}
 
     @api.post("/api/preview")
     def post_preview(req: PreviewRequest):
@@ -80,7 +80,7 @@ def router(runner: Runner, scenarios: ScenarioStore) -> APIRouter:
         if req.warp_range is not None:
             update["warp_range"] = req.warp_range
         cfg = validated(merge(runner.config.model_dump(), update))
-        return preview(runner.ds, cfg, req.method, req.seed, cfg.noise if req.noise is None else req.noise)
+        return preview(runner.dataset, cfg, req.method, req.seed, cfg.noise if req.noise is None else req.noise)
 
     @api.get("/api/scenarios")
     def list_scenarios():

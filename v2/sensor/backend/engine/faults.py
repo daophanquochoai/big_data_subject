@@ -2,24 +2,26 @@
 import heapq
 from collections import Counter
 
+import numpy as np
+
+from engine.config import LATE_MIN_S, Config
 from engine.data import COLUMNS, N_SETTINGS
 
 SENSORS = COLUMNS[N_SETTINGS:]
 KINDS = ("bad_value", "drop", "late", "duplicate")
 SENTINEL = -9999.0   # bad_value kiểu mất tín hiệu
 SPIKE_FACTOR = 10    # bad_value kiểu vọt số
-LATE_MIN_S = 1       # Bản tin trễ đi ra sau ít nhất chừng này giây
 
 
 class FaultInjector:
-    def __init__(self, ticks_per_second):
+    def __init__(self, ticks_per_second: int):
         self.ticks_per_second = ticks_per_second
         self.tick = 0
         self.held = []  # (nhịp được gửi, thứ tự, Bản tin) của các Bản tin trễ
         self.seq = 0
         self.counts = Counter(dict.fromkeys(KINDS, 0))
 
-    def apply(self, messages, cfg, rng):
+    def apply(self, messages: list[dict], cfg: Config, rng: np.random.Generator) -> list[dict]:
         """Bản tin của nhịp này sau khi chèn lỗi, cộng các Bản tin trễ đã tới hạn."""
         self.tick += 1
         p = cfg.faults

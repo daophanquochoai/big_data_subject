@@ -4,11 +4,11 @@ from typing import Annotated, Literal, get_args
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from engine.data import SUBSETS
-from engine.faults import LATE_MIN_S
 
 Method = Literal["gauss", "warp", "blend", "parametric"]
 Subset = Literal[SUBSETS]
 Probability = Annotated[float, Field(ge=0, le=1)]
+LATE_MIN_S = 1  # Bản tin trễ đi ra sau ít nhất chừng này giây
 
 AVAILABLE_METHODS = get_args(Method)
 

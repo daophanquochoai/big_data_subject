@@ -20,7 +20,7 @@ from engine.generators import parametric_model
 STATIC = Path(__file__).resolve().parents[1] / "static"  # bản build của FE, chép vào lúc build image
 
 
-def create_app(runner, scenarios, run_loop=False):
+def create_app(runner: Runner, scenarios: ScenarioStore, run_loop: bool = False) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app):
         stop = threading.Event()
@@ -37,16 +37,16 @@ def create_app(runner, scenarios, run_loop=False):
     return app
 
 
-def build():
+def build() -> FastAPI:
     logging.basicConfig(level=logging.INFO)
     settings = Settings.from_env()
     # Có bảng chia nhóm của phần Spark thì chỉ phát lại Nhóm phát lại, để mô hình không "thấy trước" dữ liệu luồng.
     groups = settings.groups_file
     machines = set(json.loads(groups.read_text())["replay"]) if groups.exists() else None
     logging.info("nguồn: %s", "mọi Máy train" if machines is None else f"{len(machines)} Máy của nhóm phát lại")
-    ds = load_dataset(settings.data_dir, machines)
-    parametric_model(ds)  # khớp một lần lúc khởi động, không để máy parametric đầu tiên làm chậm một nhịp
+    dataset = load_dataset(settings.data_dir, machines)
+    parametric_model(dataset)  # khớp một lần lúc khởi động, không để máy parametric đầu tiên làm chậm một nhịp
     sink = KafkaSink(settings.kafka_bootstrap, settings.kafka_linger_ms)
     sink.ensure_topics(settings.topics, settings.kafka_replication_factor)
-    runner = Runner(ds, sink, IdStore(settings.state_dir / "next_id"), settings.readings_topic, settings.failures_topic)
+    runner = Runner(dataset, sink, IdStore(settings.state_dir / "next_id"), settings.readings_topic, settings.failures_topic)
     return create_app(runner, ScenarioStore(settings.state_dir / "scenarios"), run_loop=True)
