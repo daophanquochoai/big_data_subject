@@ -6,6 +6,9 @@ from engine.data import COLUMNS, N_SETTINGS
 
 SENSORS = COLUMNS[N_SETTINGS:]
 KINDS = ("bad_value", "drop", "late", "duplicate")
+SENTINEL = -9999.0   # bad_value kiểu mất tín hiệu
+SPIKE_FACTOR = 10    # bad_value kiểu vọt số
+LATE_MIN_S = 1       # Bản tin trễ đi ra sau ít nhất chừng này giây
 
 
 class FaultInjector:
@@ -29,14 +32,14 @@ class FaultInjector:
                 out.append(m)
             elif u < bounds[0]:
                 sensor = SENSORS[rng.integers(len(SENSORS))]
-                m[sensor] = -9999.0 if rng.random() < 0.5 else m[sensor] * 10
+                m[sensor] = SENTINEL if rng.random() < 0.5 else m[sensor] * SPIKE_FACTOR
                 m["truth"]["fault"] = "bad_value"
                 out.append(m)
                 self.counts["bad_value"] += 1
             elif u < bounds[1]:
                 self.counts["drop"] += 1
             elif u < bounds[2]:
-                delay = rng.uniform(1, cfg.late_max_s)  # event_time giữ nguyên thời điểm đo
+                delay = rng.uniform(LATE_MIN_S, cfg.late_max_s)  # event_time giữ nguyên thời điểm đo
                 m["truth"]["fault"] = "late"
                 heapq.heappush(self.held, (self.tick + round(delay * self.ticks_per_second), self.seq, m))
                 self.seq += 1

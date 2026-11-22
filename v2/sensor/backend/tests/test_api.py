@@ -5,14 +5,14 @@ from fastapi.testclient import TestClient
 
 from app.kafka_sink import MemorySink
 from app.main import create_app
-from app.runner import Runner
+from tests.conftest import new_runner
 
 NOW = datetime(2026, 10, 15, 9, 30, 12, 400000, tzinfo=timezone.utc)
 
 
 @pytest.fixture
 def runner(ds, tmp_path):
-    return Runner(ds, MemorySink(), tmp_path)
+    return new_runner(ds, MemorySink(), tmp_path)
 
 
 @pytest.fixture
@@ -67,11 +67,11 @@ def test_start_stop_reset(client, runner):
 
 
 def test_machine_ids_never_repeat_across_resets_and_restarts(ds, tmp_path):
-    first = Runner(ds, MemorySink(), tmp_path)
+    first = new_runner(ds, MemorySink(), tmp_path)
     ids = {m.id for m in first.fleet.machines}
     first.reset()
     again = {m.id for m in first.fleet.machines}
-    restarted = {m.id for m in Runner(ds, MemorySink(), tmp_path).fleet.machines}
+    restarted = {m.id for m in new_runner(ds, MemorySink(), tmp_path).fleet.machines}
     assert not ids & again and not (ids | again) & restarted
 
 
@@ -102,7 +102,7 @@ def test_messages_and_failures_reach_their_topics(client, runner):
 
 
 def test_full_send_queue_drops_the_rest_of_the_tick_instead_of_crashing(ds, tmp_path):
-    runner = Runner(ds, MemorySink(capacity=30), tmp_path)
+    runner = new_runner(ds, MemorySink(capacity=30), tmp_path)
     runner.update(runner.config.model_copy(update={"machines": 100, "speed": 10}))
     runner.reset()
     runner.start()
@@ -233,6 +233,6 @@ def test_kafka_is_not_ok_while_messages_wait_without_any_ack(ds, tmp_path):
     class Stuck(MemorySink):
         def queue_len(self):
             return 5
-    runner = Runner(ds, Stuck(), tmp_path)
+    runner = new_runner(ds, Stuck(), tmp_path)
     runner._update_stats()
     assert runner.stats["kafka_ok"] is False

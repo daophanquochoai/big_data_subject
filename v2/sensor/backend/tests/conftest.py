@@ -3,6 +3,8 @@ import os
 
 import pytest
 
+from app.runner import Runner
+from app.settings import Settings
 from engine.data import load_dataset
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -14,3 +16,9 @@ if not DATA_DIR.is_absolute():
 @pytest.fixture(scope="session")
 def ds():
     return load_dataset(DATA_DIR)
+
+
+def new_runner(ds, sink, state_dir):
+    """Runner nối như build() nhưng với sink giả và thư mục trạng thái tạm."""
+    settings = Settings(state_dir=state_dir)
+    return Runner(ds, sink, settings.state_dir, settings.readings_topic, settings.failures_topic)

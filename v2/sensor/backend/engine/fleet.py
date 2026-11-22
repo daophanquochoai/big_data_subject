@@ -9,6 +9,7 @@ from engine.generators import generate
 
 TICKS_PER_SECOND = 10
 FULL = 1000  # bộ đếm tính bằng phần nghìn Chu kỳ, số nguyên để k × 0,1 cộng dồn không sai số
+MACHINE_ID = "vm-{:06d}"
 
 
 @dataclass
@@ -36,7 +37,7 @@ class Fleet:
         # Đội ban đầu và máy thêm vào bắt đầu giữa vòng đời để không hỏng đồng loạt; máy thay thế bắt đầu từ Chu kỳ 1.
         start = int(self.rng.integers(len(life.data))) if random_start else 0
         # Pha bộ đếm ngẫu nhiên: nếu mọi máy cùng bắt đầu từ 0 thì ở k ≤ 1 cả đội phát dồn vào cùng một nhịp.
-        machine = Machine(f"vm-{self.next_id:06d}", life, self.ds.sigma_rows(life.data), start,
+        machine = Machine(MACHINE_ID.format(self.next_id), life, self.ds.sigma_rows(life.data), start,
                           int(self.rng.integers(FULL)))
         self.next_id += 1
         return machine

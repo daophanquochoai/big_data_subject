@@ -3,18 +3,25 @@ from pathlib import Path
 
 import numpy as np
 
-SUBSETS = ["FD001", "FD002", "FD003", "FD004"]
+SUBSETS = ("FD001", "FD002", "FD003", "FD004")
 SETTINGS = ["setting1", "setting2", "setting3"]
 COLUMNS = SETTINGS + [f"s{i}" for i in range(1, 22)]  # thứ tự cột của mọi mảng vòng đời
 N_SETTINGS = len(SETTINGS)
 # Chỉ số cột của 16 cảm biến mang thông tin; cảm biến 1, 5, 16, 18, 19 gần như hằng số.
 INFORMATIVE = [COLUMNS.index(f"s{i}") for i in (2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 20, 21)]
+SETTING_SCALE = [1, 100, 1]  # setting2 có hai chữ số thập phân có nghĩa, hai cột kia làm tròn tới đơn vị
+KEY_BASE = 1000              # mỗi thiết lập đã làm tròn chiếm ba chữ số trong mã điều kiện
+
+
+def source_id(subset, unit):
+    """Mã Máy nguồn như v1: tên Tập con + số máy đệm ba chữ số."""
+    return f"{subset}-{unit:03d}"
 
 
 def condition_key(settings):
     """Mã Điều kiện vận hành: làm tròn ba cột thiết lập như v1, gói vào một số nguyên."""
-    r = np.rint(settings * [1, 100, 1]).astype(int)
-    return (r[:, 0] * 1000 + r[:, 1]) * 1000 + r[:, 2]
+    r = np.rint(settings * SETTING_SCALE).astype(int)
+    return (r[:, 0] * KEY_BASE + r[:, 1]) * KEY_BASE + r[:, 2]
 
 
 class Dataset:
@@ -64,6 +71,7 @@ def load_dataset(data_dir, machines=None):
         for unit in np.unique(a[:, 0]).astype(int):
             rows = a[a[:, 0] == unit]
             assert (rows[:, 1] == np.arange(1, len(rows) + 1)).all(), f"{subset} máy {unit}: Chu kỳ không liền"
-            if machines is None or f"{subset}-{unit:03d}" in machines:
-                sources[f"{subset}-{unit:03d}"] = rows[:, 2:]
+            sid = source_id(subset, unit)
+            if machines is None or sid in machines:
+                sources[sid] = rows[:, 2:]
     return Dataset(sources)

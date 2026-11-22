@@ -14,6 +14,8 @@ from engine.generators import generate
 PAGE_SIZE = 50
 SCENARIO_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")  # chặn đường dẫn lạ trong tên file
 SORTABLE = {"id", "method", "cycle", "life", "rul"}
+MACHINE_POLL_S = 0.2  # bao lâu WebSocket của một Máy ảo xem bộ đệm một lần
+STATS_PUSH_S = 1
 
 
 def merge(current, patch):
@@ -160,7 +162,7 @@ def router(runner):
                     last = seq
                 if not fresh and runner.machine(machine_id) is None:
                     break
-                await asyncio.sleep(0.2)
+                await asyncio.sleep(MACHINE_POLL_S)
             await ws.send_json({"machine_id": machine_id, "gone": True})  # máy đã hỏng hoặc bị bớt
             await ws.close()
         except (WebSocketDisconnect, RuntimeError):
@@ -174,7 +176,7 @@ def router(runner):
         try:
             while True:
                 await ws.send_json(runner.stats)
-                await asyncio.sleep(1)
+                await asyncio.sleep(STATS_PUSH_S)
         except (WebSocketDisconnect, RuntimeError):
             pass
 

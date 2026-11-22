@@ -1,15 +1,16 @@
 """Cấu hình của bộ giả lập. Bất biến: đổi cấu hình là dựng đối tượng mới rồi thay nguyên."""
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from engine.data import SUBSETS
+from engine.faults import LATE_MIN_S
 
 Method = Literal["gauss", "warp", "blend", "parametric"]
-Subset = Literal["FD001", "FD002", "FD003", "FD004"]
+Subset = Literal[SUBSETS]
 Probability = Annotated[float, Field(ge=0, le=1)]
 
-AVAILABLE_METHODS = ("gauss", "warp", "blend", "parametric")
+AVAILABLE_METHODS = get_args(Method)
 
 
 class Faults(BaseModel):
@@ -39,7 +40,7 @@ class Config(BaseModel):
         default_factory=lambda: dict.fromkeys(AVAILABLE_METHODS, 1.0))
     warp_range: tuple[Annotated[float, Field(ge=0.3, le=3)], Annotated[float, Field(ge=0.3, le=3)]] = (0.7, 1.5)
     faults: Faults = Faults()
-    late_max_s: float = Field(5, ge=1, le=60)
+    late_max_s: float = Field(5, ge=LATE_MIN_S, le=60)
     seed: int = Field(42, ge=0)
 
     @model_validator(mode="after")

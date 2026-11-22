@@ -6,27 +6,29 @@ import orjson
 
 log = logging.getLogger(__name__)
 
-TOPICS = {"sensor.raw": 3, "machine.failed": 1}  # tên -> số partition
+TOPIC_CREATE_TIMEOUT_S = 15
+ERROR_WINDOW_S = 5  # Kafka coi là ổn khi chừng này giây không có lỗi
 
 
 class KafkaSink:
-    def __init__(self, bootstrap):
+    def __init__(self, bootstrap, linger_ms):
         from confluent_kafka import Producer
 
         self.bootstrap = bootstrap
         self.acked = self.errors = 0
         self.last_error_at = float("-inf")
-        self.producer = Producer({"bootstrap.servers": bootstrap, "linger.ms": 20, "error_cb": self._on_error})
+        self.producer = Producer({"bootstrap.servers": bootstrap, "linger.ms": linger_ms, "error_cb": self._on_error})
 
-    def ensure_topics(self):
-        """Tạo hai topic nếu chưa có, không dựa vào tự tạo của broker (machine.failed chỉ có 1 partition)."""
+    def ensure_topics(self, topics, replication_factor):
+        """topics: tên -> số partition. Tạo nếu chưa có, không dựa vào tự tạo của broker vì số partition khác nhau."""
         from confluent_kafka.admin import AdminClient, NewTopic
 
         admin = AdminClient({"bootstrap.servers": self.bootstrap})  # giữ tham chiếu tới khi xong, nếu không lệnh bị hủy
-        futures = admin.create_topics([NewTopic(name, partitions, 1) for name, partitions in TOPICS.items()])
+        futures = admin.create_topics([NewTopic(name, partitions, replication_factor)
+                                       for name, partitions in topics.items()])
         for name, f in futures.items():
             try:
-                f.result(timeout=15)
+                f.result(timeout=TOPIC_CREATE_TIMEOUT_S)
                 log.info("đã tạo topic %s", name)
             except Exception as e:  # đã có topic, hoặc Kafka chưa sẵn: trạng thái Kafka hiện trên giao diện
                 log.info("topic %s: %s", name, e)
@@ -58,7 +60,7 @@ class KafkaSink:
 
     @property
     def ok(self):
-        return time.monotonic() - self.last_error_at > 5
+        return time.monotonic() - self.last_error_at > ERROR_WINDOW_S
 
 
 class MemorySink:

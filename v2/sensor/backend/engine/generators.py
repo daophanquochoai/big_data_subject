@@ -15,6 +15,9 @@ class Life:
     params: dict = field(default_factory=dict)
 
 
+MIN_STRETCHED = 2  # warp và blend: ngắn nhất hai Chu kỳ để còn nội suy được
+
+
 def stretch(z, length):
     """Co giãn về độ dài mới: cột mang thông tin nội suy tuyến tính, các cột khác (thiết lập,
     cảm biến hằng số) lấy nguyên ở Chu kỳ nguồn gần nhất để Điều kiện vận hành vẫn có thật."""
@@ -47,7 +50,7 @@ def warp(ds, rng, cfg):
     sid = pick_source(ds, rng, cfg)
     src = ds.sources[sid]
     factor = rng.uniform(*cfg.warp_range)
-    length = max(2, round(len(src) * factor))
+    length = max(MIN_STRETCHED, round(len(src) * factor))
     return Life(ds.denormalize(stretch(ds.normalize(src), length)), "warp", [sid], {"factor": round(factor, 4)})
 
 
@@ -57,7 +60,7 @@ def blend(ds, rng, cfg):
     i, j = rng.choice(len(machines), size=2, replace=False)
     a, b = machines[i], machines[j]
     w = rng.uniform()
-    length = max(2, round(w * len(ds.sources[a]) + (1 - w) * len(ds.sources[b])))
+    length = max(MIN_STRETCHED, round(w * len(ds.sources[a]) + (1 - w) * len(ds.sources[b])))
     za, zb = (stretch(ds.normalize(ds.sources[m]), length) for m in (a, b))
     z = za if w >= 0.5 else zb  # thiết lập và cảm biến hằng số theo máy có trọng số lớn hơn
     z[:, INFORMATIVE] = w * za[:, INFORMATIVE] + (1 - w) * zb[:, INFORMATIVE]
@@ -66,6 +69,7 @@ def blend(ds, rng, cfg):
 
 C_GRID = np.arange(0.5, 10.001, 0.25)
 MIN_LIFE = 30
+COV_JITTER = 1e-6  # thêm vào đường chéo để Cholesky không hỏng khi hiệp phương sai gần suy biến
 
 
 def fit_exponential(z):
@@ -100,7 +104,7 @@ def parametric_model(ds):
                 a, b, c, r = fit_exponential(ds.normalize(ds.sources[m])[:, INFORMATIVE])
                 rows.append(np.concatenate([[len(ds.sources[m])], a + b, a + b * np.exp(c), c, r]))
             rows = np.array(rows)
-            cov = np.cov(rows, rowvar=False) + 1e-6 * np.eye(rows.shape[1])
+            cov = np.cov(rows, rowvar=False) + COV_JITTER * np.eye(rows.shape[1])
             model[subset] = (rows.mean(0), np.linalg.cholesky(cov))
         ds._parametric = model
     return ds._parametric

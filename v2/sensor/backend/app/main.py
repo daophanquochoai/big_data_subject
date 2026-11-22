@@ -1,7 +1,6 @@
 """Ứng dụng FastAPI. Chạy: uvicorn --factory app.main:build"""
 import json
 import logging
-import os
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -12,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api import router
 from app.kafka_sink import KafkaSink
 from app.runner import Runner
+from app.settings import Settings
 from engine.data import load_dataset
 from engine.generators import parametric_model
 
@@ -36,12 +36,14 @@ def create_app(runner, run_loop=False):
 
 def build():
     logging.basicConfig(level=logging.INFO)
-    # Có bảng chia nhóm của phần Spark thì chỉ phát lại nhóm phát lại, để mô hình không "thấy trước" dữ liệu luồng.
-    groups = Path(os.environ.get("GROUPS_FILE", "/models/norm_stats/groups.json"))
+    settings = Settings.from_env()
+    # Có bảng chia nhóm của phần Spark thì chỉ phát lại Nhóm phát lại, để mô hình không "thấy trước" dữ liệu luồng.
+    groups = settings.groups_file
     machines = set(json.loads(groups.read_text())["replay"]) if groups.exists() else None
     logging.info("nguồn: %s", "mọi Máy train" if machines is None else f"{len(machines)} Máy của nhóm phát lại")
-    ds = load_dataset(os.environ.get("DATA_DIR", "/data/raw/cmapss"), machines)
+    ds = load_dataset(settings.data_dir, machines)
     parametric_model(ds)  # khớp một lần lúc khởi động, không để máy parametric đầu tiên làm chậm một nhịp
-    sink = KafkaSink(os.environ.get("KAFKA_BOOTSTRAP", "kafka:9092"))
-    sink.ensure_topics()
-    return create_app(Runner(ds, sink, os.environ.get("STATE_DIR", "/state")), run_loop=True)
+    sink = KafkaSink(settings.kafka_bootstrap, settings.kafka_linger_ms)
+    sink.ensure_topics(settings.topics, settings.kafka_replication_factor)
+    runner = Runner(ds, sink, settings.state_dir, settings.readings_topic, settings.failures_topic)
+    return create_app(runner, run_loop=True)

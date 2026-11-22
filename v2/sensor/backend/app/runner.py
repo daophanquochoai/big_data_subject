@@ -14,6 +14,7 @@ from engine.fleet import TICKS_PER_SECOND, Fleet
 
 log = logging.getLogger(__name__)
 TICK = 1 / TICKS_PER_SECOND
+WATCH_BUFFER = 1000  # Bản tin giữ cho mỗi người đang xem một Máy ảo
 
 
 def iso(t):
@@ -21,8 +22,9 @@ def iso(t):
 
 
 class Runner:
-    def __init__(self, ds, sink, state_dir):
+    def __init__(self, ds, sink, state_dir, readings_topic, failures_topic):
         self.ds, self.sink = ds, sink
+        self.readings_topic, self.failures_topic = readings_topic, failures_topic
         self.state = Path(state_dir)
         self.state.mkdir(parents=True, exist_ok=True)
         self.config = Config()
@@ -83,7 +85,7 @@ class Runner:
         for m in messages:
             for buf in tuple(self.watched.get(m["machine_id"], ())):
                 buf.append((next(self._seq), m))
-        out = [("machine.failed", f) for f in failures] + [("sensor.raw", m) for m in messages]
+        out = [(self.failures_topic, f) for f in failures] + [(self.readings_topic, m) for m in messages]
         for i, (topic, value) in enumerate(out):
             if not self.sink.send(topic, value["machine_id"], value):
                 counters["backpressure_dropped"] += len(out) - i
@@ -118,7 +120,7 @@ class Runner:
         }
 
     def watch(self, machine_id):
-        buf = deque(maxlen=1000)
+        buf = deque(maxlen=WATCH_BUFFER)
         self.watched[machine_id] = (*self.watched.get(machine_id, ()), buf)
         return buf
 
