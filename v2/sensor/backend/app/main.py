@@ -9,7 +9,8 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from app.api import rest, ws
-from app.kafka_sink import KafkaSink
+from app.id_store import IdStore
+from app.sinks import KafkaSink
 from app.runner import Runner
 from app.scenarios import ScenarioStore
 from app.settings import Settings
@@ -47,5 +48,5 @@ def build():
     parametric_model(ds)  # khớp một lần lúc khởi động, không để máy parametric đầu tiên làm chậm một nhịp
     sink = KafkaSink(settings.kafka_bootstrap, settings.kafka_linger_ms)
     sink.ensure_topics(settings.topics, settings.kafka_replication_factor)
-    runner = Runner(ds, sink, settings.state_dir, settings.readings_topic, settings.failures_topic)
+    runner = Runner(ds, sink, IdStore(settings.state_dir / "next_id"), settings.readings_topic, settings.failures_topic)
     return create_app(runner, ScenarioStore(settings.state_dir / "scenarios"), run_loop=True)

@@ -5,7 +5,6 @@ import threading
 import time
 from collections import Counter, deque
 from datetime import datetime, timezone
-from pathlib import Path
 
 import numpy as np
 
@@ -22,11 +21,9 @@ def iso(t):
 
 
 class Runner:
-    def __init__(self, ds, sink, state_dir, readings_topic, failures_topic):
-        self.ds, self.sink = ds, sink
+    def __init__(self, ds, sink, ids, readings_topic, failures_topic):
+        self.ds, self.sink, self.ids = ds, sink, ids
         self.readings_topic, self.failures_topic = readings_topic, failures_topic
-        self.state = Path(state_dir)
-        self.state.mkdir(parents=True, exist_ok=True)
         self.config = Config()
         self.running = False
         self.lock = threading.Lock()         # giữ đội máy và bộ đếm nhất quán giữa luồng phát và API
@@ -36,24 +33,12 @@ class Runner:
         self._seq = itertools.count()
         self.reset()
 
-    # Mã Máy ảo không lặp lại qua các lần tạo lại hay khởi động lại: số kế tiếp nằm trên volume.
-    def _read_next_id(self):
-        try:
-            return int((self.state / "next_id").read_text())
-        except FileNotFoundError:
-            return 1
-
-    def _save_next_id(self):
-        self.saved_id = self.fleet.next_id
-        (self.state / "next_id").write_text(str(self.saved_id))
-
     def update(self, cfg):
         """Thay nguyên đối tượng cấu hình; luồng phát đọc nó ở đầu mỗi nhịp. Số máy áp ngay, kể cả khi đang dừng."""
         with self.lock:
             self.config = cfg
             self.fleet.resize(cfg)
-            if self.fleet.next_id != self.saved_id:
-                self._save_next_id()
+            self.ids.save(self.fleet.next_id)
 
     def start(self):
         self.running = True
@@ -65,8 +50,8 @@ class Runner:
         with self.lock:
             self.running = False
             cfg = self.config
-            self.fleet = Fleet(self.ds, cfg, np.random.default_rng(cfg.seed), self._read_next_id())
-            self._save_next_id()
+            self.fleet = Fleet(self.ds, cfg, np.random.default_rng(cfg.seed), self.ids.load())
+            self.ids.save(self.fleet.next_id)
             self.counters = Counter({k: 0 for k in ("sent", "failed", "backpressure_dropped", "overruns")})
             self._last_sample = (time.monotonic(), 0, self.sink.acked, self.sink.errors)
         self._update_stats()
@@ -80,8 +65,7 @@ class Runner:
             messages, failures = self.fleet.tick(cfg, iso(now))
             counters = self.counters  # tạo lại giữa chừng thì phần còn lại của nhịp này không lọt vào bộ đếm mới
             # Ghi trước khi gửi: máy vừa sinh chưa phát Bản tin nào, nên dừng ở đâu cũng không dùng lại mã.
-            if self.fleet.next_id != self.saved_id:
-                self._save_next_id()
+            self.ids.save(self.fleet.next_id)
         for m in messages:
             for buf in tuple(self.watched.get(m["machine_id"], ())):
                 buf.append((next(self._seq), m))

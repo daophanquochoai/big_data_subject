@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from app.kafka_sink import MemorySink
+from tests.fakes import MemorySink
 from app.main import create_app
 from app.scenarios import ScenarioStore
 from tests.conftest import new_runner
