@@ -2,7 +2,7 @@
 
 Huấn luyện phân tán qua Airflow: [khởi chạy và giao diện theo dõi](training/README.md). Thiết kế [một máy nhiều GPU, Kubernetes và Slurm](../docs/airflow-distributed-training-deployment.md).
 
-Training Control đã tách khỏi sensor: <http://localhost:8001/>. Hiện chạy DDP bằng Docker local qua Airflow; phần Máy train/SSH đã được gỡ theo yêu cầu.
+Huấn luyện điều khiển hoàn toàn trong Airflow <http://localhost:8088>: DAG `single_node_rul_training` (PyTorch DDP) và `retrain_rul` (Spark GBT).
 
 Giải thích DDP và so sánh train tập trung: [hướng dẫn train DDP](../docs/huong-dan-train-ddp.md).
 

@@ -58,7 +58,7 @@
    "id": 1,
    "type": "stat",
    "title": "Tổng thiết bị",
-   "description": "Số Máy có dự đoán trong 2 phút gần nhất và chưa hỏng.",
+   "description": "Số Máy có dự đoán trong 2 phút tính tới dự đoán mới nhất đã ghi và chưa hỏng tại mốc đó. Dạng ghi nhận / thực tế: ghi nhận là theo dự đoán của Spark, thực tế là theo RUL thật của các Máy bộ giả lập đang phát (bảng sensor_fleet). Ghi nhận thiếu hơn thực tế chừng số Máy mới thay chưa đủ 30 Chu kỳ cho cửa sổ đầu tiên.",
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "pdm"
@@ -77,7 +77,7 @@
      "calcs": [
       "lastNotNull"
      ],
-     "fields": "",
+     "fields": "/.*/",
      "values": false
     }
    },
@@ -101,7 +101,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT DISTINCT ON (machine_id) machine_id, rul_pred FROM predictions WHERE window_end > now() - interval '2 minutes' AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = predictions.machine_id) ORDER BY machine_id, window_end DESC) SELECT count(*) AS value FROM latest"
+     "rawSql": "WITH a AS (SELECT max(window_end) AS t FROM predictions), latest AS (SELECT DISTINCT ON (machine_id) machine_id, rul_pred FROM predictions, a WHERE window_end > a.t - interval '2 minutes' AND a.t > now() - interval '5 minutes' AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = predictions.machine_id AND f.failed_at <= a.t) ORDER BY machine_id, window_end DESC) SELECT (SELECT count(*) FROM latest)::text || ' / ' || (SELECT count(*) FROM sensor_fleet WHERE seen_at > now() - interval '10 seconds')::text AS value"
     }
    ]
   },
@@ -109,7 +109,7 @@
    "id": 2,
    "type": "stat",
    "title": "Cần kiểm tra GẤP",
-   "description": "RUL dự đoán mới nhất ≤ ngưỡng Gấp.",
+   "description": "RUL ≤ ngưỡng Gấp. Dạng ghi nhận / thực tế: ghi nhận là theo dự đoán của Spark, thực tế là theo RUL thật của các Máy bộ giả lập đang phát (bảng sensor_fleet).",
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "pdm"
@@ -128,7 +128,7 @@
      "calcs": [
       "lastNotNull"
      ],
-     "fields": "",
+     "fields": "/.*/",
      "values": false
     }
    },
@@ -152,7 +152,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT DISTINCT ON (machine_id) machine_id, rul_pred FROM predictions WHERE window_end > now() - interval '2 minutes' AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = predictions.machine_id) ORDER BY machine_id, window_end DESC) SELECT count(*) FILTER (WHERE rul_pred <= $urgent) AS value FROM latest"
+     "rawSql": "WITH a AS (SELECT max(window_end) AS t FROM predictions), latest AS (SELECT DISTINCT ON (machine_id) machine_id, rul_pred FROM predictions, a WHERE window_end > a.t - interval '2 minutes' AND a.t > now() - interval '5 minutes' AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = predictions.machine_id AND f.failed_at <= a.t) ORDER BY machine_id, window_end DESC) SELECT (SELECT count(*) FROM latest WHERE rul_pred <= $urgent)::text || ' / ' || (SELECT count(*) FROM sensor_fleet WHERE seen_at > now() - interval '10 seconds' AND rul <= $urgent)::text AS value"
     }
    ]
   },
@@ -160,7 +160,7 @@
    "id": 3,
    "type": "stat",
    "title": "Kiểm tra trung bình",
-   "description": "Ngưỡng Gấp < RUL dự đoán mới nhất ≤ ngưỡng Trung bình.",
+   "description": "Ngưỡng Gấp < RUL ≤ ngưỡng Trung bình. Dạng ghi nhận / thực tế: ghi nhận là theo dự đoán của Spark, thực tế là theo RUL thật của các Máy bộ giả lập đang phát (bảng sensor_fleet).",
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "pdm"
@@ -179,7 +179,7 @@
      "calcs": [
       "lastNotNull"
      ],
-     "fields": "",
+     "fields": "/.*/",
      "values": false
     }
    },
@@ -203,7 +203,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT DISTINCT ON (machine_id) machine_id, rul_pred FROM predictions WHERE window_end > now() - interval '2 minutes' AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = predictions.machine_id) ORDER BY machine_id, window_end DESC) SELECT count(*) FILTER (WHERE rul_pred > $urgent AND rul_pred <= $medium) AS value FROM latest"
+     "rawSql": "WITH a AS (SELECT max(window_end) AS t FROM predictions), latest AS (SELECT DISTINCT ON (machine_id) machine_id, rul_pred FROM predictions, a WHERE window_end > a.t - interval '2 minutes' AND a.t > now() - interval '5 minutes' AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = predictions.machine_id AND f.failed_at <= a.t) ORDER BY machine_id, window_end DESC) SELECT (SELECT count(*) FROM latest WHERE rul_pred > $urgent AND rul_pred <= $medium)::text || ' / ' || (SELECT count(*) FROM sensor_fleet WHERE seen_at > now() - interval '10 seconds' AND rul > $urgent AND rul <= $medium)::text AS value"
     }
    ]
   },
@@ -211,7 +211,7 @@
    "id": 4,
    "type": "stat",
    "title": "Bình thường",
-   "description": "RUL dự đoán mới nhất > ngưỡng Trung bình.",
+   "description": "RUL > ngưỡng Trung bình. Dạng ghi nhận / thực tế: ghi nhận là theo dự đoán của Spark, thực tế là theo RUL thật của các Máy bộ giả lập đang phát (bảng sensor_fleet).",
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "pdm"
@@ -230,7 +230,7 @@
      "calcs": [
       "lastNotNull"
      ],
-     "fields": "",
+     "fields": "/.*/",
      "values": false
     }
    },
@@ -254,7 +254,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT DISTINCT ON (machine_id) machine_id, rul_pred FROM predictions WHERE window_end > now() - interval '2 minutes' AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = predictions.machine_id) ORDER BY machine_id, window_end DESC) SELECT count(*) FILTER (WHERE rul_pred > $medium) AS value FROM latest"
+     "rawSql": "WITH a AS (SELECT max(window_end) AS t FROM predictions), latest AS (SELECT DISTINCT ON (machine_id) machine_id, rul_pred FROM predictions, a WHERE window_end > a.t - interval '2 minutes' AND a.t > now() - interval '5 minutes' AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = predictions.machine_id AND f.failed_at <= a.t) ORDER BY machine_id, window_end DESC) SELECT (SELECT count(*) FROM latest WHERE rul_pred > $medium)::text || ' / ' || (SELECT count(*) FROM sensor_fleet WHERE seen_at > now() - interval '10 seconds' AND rul > $medium)::text AS value"
     }
    ]
   },
@@ -312,7 +312,7 @@
      "editorMode": "code",
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "WITH auto AS (SELECT machine_id FROM (SELECT DISTINCT ON (machine_id) machine_id, rul_pred FROM predictions WHERE window_end > now() - interval '2 minutes' AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = predictions.machine_id) ORDER BY machine_id, window_end DESC) t ORDER BY rul_pred LIMIT 5)\nSELECT window_end AS time, machine_id AS metric, rul_pred FROM predictions\nWHERE $__timeFilter(window_end)\n  AND (machine_id IN ($machine) OR ('auto' IN ($machine) AND machine_id IN (SELECT machine_id FROM auto)))\nORDER BY 1"
+     "rawSql": "WITH a AS (SELECT max(window_end) AS t FROM predictions), auto AS (SELECT machine_id FROM (SELECT DISTINCT ON (machine_id) machine_id, rul_pred FROM predictions, a WHERE window_end > a.t - interval '2 minutes' AND a.t > now() - interval '5 minutes' AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = predictions.machine_id) ORDER BY machine_id, window_end DESC) t ORDER BY rul_pred LIMIT 5)\nSELECT window_end AS time, machine_id AS metric, rul_pred FROM predictions\nWHERE $__timeFilter(window_end)\n  AND (machine_id IN ($machine) OR ('auto' IN ($machine) AND machine_id IN (SELECT machine_id FROM auto)))\nORDER BY 1"
     }
    ]
   },
@@ -407,7 +407,7 @@
    "id": 7,
    "type": "stat",
    "title": "Lệnh bảo trì đang mở",
-   "description": "Lệnh của các Máy còn đang được theo dõi (có dự đoán trong 2 phút) và chưa hỏng.",
+   "description": "Lệnh đang mở / số Máy thực sự Sắp hỏng (RUL thật ≤ 60 Chu kỳ, cùng định nghĩa nhãn Sắp hỏng khi huấn luyện). Lệnh đang mở: lệnh của các Máy còn đang được theo dõi (có dự đoán trong 2 phút tính tới dự đoán mới nhất) và chưa hỏng.",
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "pdm"
@@ -426,7 +426,7 @@
      "calcs": [
       "lastNotNull"
      ],
-     "fields": "",
+     "fields": "/.*/",
      "values": false
     }
    },
@@ -449,15 +449,15 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT count(*) AS value FROM maintenance_orders o WHERE NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = o.machine_id) AND EXISTS (SELECT 1 FROM predictions p WHERE p.machine_id = o.machine_id AND p.window_end > now() - interval '2 minutes')"
+     "rawSql": "WITH a AS (SELECT max(window_end) AS t FROM predictions) SELECT (SELECT count(*) FROM maintenance_orders o, a WHERE a.t > now() - interval '5 minutes' AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = o.machine_id AND f.failed_at <= a.t) AND EXISTS (SELECT 1 FROM predictions p WHERE p.machine_id = o.machine_id AND p.window_end > a.t - interval '2 minutes'))::text || ' / ' || (SELECT count(*) FROM sensor_fleet WHERE seen_at > now() - interval '10 seconds' AND rul <= 60)::text AS value"
     }
    ]
   },
   {
    "id": 8,
    "type": "stat",
-   "title": "Đã hỏng",
-   "description": "Số Máy ảo hỏng trong khoảng thời gian đang xem.",
+   "title": "Hỏng trong 1 phút qua",
+   "description": "Số Máy hỏng trong 1 phút gần nhất, dạng ghi nhận / thực tế: ghi nhận là Sự kiện hỏng phần Spark đã ghi (bảng failures), thực tế là bộ giả lập đã phát (bảng sensor_failures). Đội giữ nguyên số Máy: mỗi Máy hỏng được thay bằng Máy mới bắt đầu từ Chu kỳ 1.",
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "pdm"
@@ -476,7 +476,7 @@
      "calcs": [
       "lastNotNull"
      ],
-     "fields": "",
+     "fields": "/.*/",
      "values": false
     }
    },
@@ -499,7 +499,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT count(*) AS value FROM failures WHERE $__timeFilter(failed_at)"
+     "rawSql": "SELECT (SELECT count(*) FROM failures WHERE failed_at > now() - interval '1 minute')::text || ' / ' || (SELECT count(*) FROM sensor_failures WHERE failed_at > now() - interval '1 minute')::text AS value"
     }
    ]
   },
@@ -586,7 +586,179 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT DISTINCT ON (machine_id) machine_id, rul_pred, failing_prob, window_end_cycle, model_version\n  FROM predictions WHERE window_end > now() - interval '2 minutes' AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = predictions.machine_id)\n  ORDER BY machine_id, window_end DESC)\nSELECT l.machine_id AS \"Mã\",\n  CASE WHEN l.rul_pred <= $urgent THEN 'Gấp' WHEN l.rul_pred <= $medium THEN 'Trung bình' ELSE 'Bình thường' END AS \"Mức\",\n  round(l.rul_pred::numeric, 1) AS \"RUL dự đoán\", round(l.failing_prob::numeric, 2) AS \"Xác suất Sắp hỏng\",\n  l.window_end_cycle AS \"Chu kỳ\", o.suggested_cycle AS \"Chu kỳ đề xuất bảo trì\",\n  o.suggested_cycle - l.window_end_cycle AS \"Còn (Chu kỳ)\", l.model_version AS \"Phiên bản\"\nFROM latest l LEFT JOIN maintenance_orders o USING (machine_id)\nORDER BY l.rul_pred LIMIT 100"
+     "rawSql": "WITH a AS (SELECT max(window_end) AS t FROM predictions), latest AS (SELECT DISTINCT ON (machine_id) machine_id, rul_pred, failing_prob, window_end_cycle, model_version\n  FROM predictions, a WHERE window_end > a.t - interval '2 minutes' AND a.t > now() - interval '5 minutes' AND NOT EXISTS (SELECT 1 FROM failures f WHERE f.machine_id = predictions.machine_id)\n  ORDER BY machine_id, window_end DESC)\nSELECT l.machine_id AS \"Mã\",\n  CASE WHEN l.rul_pred <= $urgent THEN 'Gấp' WHEN l.rul_pred <= $medium THEN 'Trung bình' ELSE 'Bình thường' END AS \"Mức\",\n  round(l.rul_pred::numeric, 1) AS \"RUL dự đoán\", round(l.failing_prob::numeric, 2) AS \"Xác suất Sắp hỏng\",\n  l.window_end_cycle AS \"Chu kỳ\", o.suggested_cycle AS \"Chu kỳ đề xuất bảo trì\",\n  o.suggested_cycle - l.window_end_cycle AS \"Còn (Chu kỳ)\", l.model_version AS \"Phiên bản\"\nFROM latest l LEFT JOIN maintenance_orders o USING (machine_id)\nORDER BY l.rul_pred LIMIT 100"
+    }
+   ]
+  },
+  {
+   "id": 15,
+   "type": "table",
+   "title": "Danh sách lệnh bảo trì",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "pdm"
+   },
+   "description": "Lệnh bảo trì ra trong khoảng thời gian đang xem, lệnh đang mở và sắp tới hạn trước. Chu kỳ hiện tại và RUL thật lấy từ bộ giả lập.",
+   "gridPos": {
+    "x": 0,
+    "y": 26,
+    "w": 12,
+    "h": 10
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Trạng thái"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       },
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "Đang mở": {
+            "color": "orange",
+            "index": 0
+           },
+           "Đã hỏng": {
+            "color": "red",
+            "index": 1
+           },
+           "Không còn phát": {
+            "color": "text",
+            "index": 2
+           }
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "pdm"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT o.machine_id AS \"Mã\",\n  CASE WHEN f.machine_id IS NOT NULL THEN 'Đã hỏng' WHEN s.machine_id IS NOT NULL THEN 'Đang mở' ELSE 'Không còn phát' END AS \"Trạng thái\",\n  o.created_at AS \"Lúc ra lệnh\", o.cycle AS \"Chu kỳ ra lệnh\", round(o.rul_pred::numeric, 1) AS \"RUL dự đoán lúc ra lệnh\",\n  o.suggested_cycle AS \"Chu kỳ đề xuất bảo trì\", s.cycle AS \"Chu kỳ hiện tại\", o.suggested_cycle - s.cycle AS \"Còn (Chu kỳ)\",\n  s.rul AS \"RUL thật\", f.last_cycle AS \"Hỏng ở Chu kỳ\"\nFROM maintenance_orders o\nLEFT JOIN failures f USING (machine_id)\nLEFT JOIN sensor_fleet s ON s.machine_id = o.machine_id AND s.seen_at > now() - interval '10 seconds'\nWHERE $__timeFilter(o.created_at)\nORDER BY f.machine_id IS NOT NULL, s.machine_id IS NULL, o.suggested_cycle - s.cycle, o.created_at DESC LIMIT 500"
+    }
+   ]
+  },
+  {
+   "id": 16,
+   "type": "table",
+   "title": "Danh sách máy hỏng",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "pdm"
+   },
+   "description": "Máy hỏng trong khoảng thời gian đang xem, mới nhất trước. Ghi nhận: phần Spark đã ghi Sự kiện hỏng (bảng failures) hay chưa; thực tế lấy từ bộ giả lập (bảng sensor_failures).",
+   "gridPos": {
+    "x": 12,
+    "y": 26,
+    "w": 12,
+    "h": 10
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Ghi nhận"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       },
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "Đã ghi nhận": {
+            "color": "green",
+            "index": 0
+           },
+           "Chưa ghi nhận": {
+            "color": "orange",
+            "index": 1
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Lệnh bảo trì"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       },
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "Có lệnh trước": {
+            "color": "green",
+            "index": 0
+           },
+           "Lệnh muộn": {
+            "color": "orange",
+            "index": 1
+           },
+           "Không có lệnh": {
+            "color": "red",
+            "index": 2
+           }
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "pdm"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT machine_id AS \"Mã\", coalesce(f.failed_at, s.failed_at) AS \"Lúc hỏng\", coalesce(f.last_cycle, s.last_cycle) AS \"Chu kỳ cuối\",\n  coalesce(f.method, s.method) AS \"Phương pháp sinh\",\n  CASE WHEN f.machine_id IS NULL THEN 'Chưa ghi nhận' ELSE 'Đã ghi nhận' END AS \"Ghi nhận\",\n  CASE WHEN o.machine_id IS NULL THEN 'Không có lệnh' WHEN o.cycle < coalesce(f.last_cycle, s.last_cycle) THEN 'Có lệnh trước' ELSE 'Lệnh muộn' END AS \"Lệnh bảo trì\",\n  coalesce(f.last_cycle, s.last_cycle) - o.cycle AS \"Báo trước (Chu kỳ)\"\nFROM failures f FULL JOIN sensor_failures s USING (machine_id)\nLEFT JOIN maintenance_orders o USING (machine_id)\nWHERE $__timeFilter(coalesce(f.failed_at, s.failed_at))\nORDER BY 2 DESC LIMIT 500"
     }
    ]
   },
@@ -601,7 +773,7 @@
    "description": "Trên các Máy đã hỏng (có ít nhất một dự đoán) trong khoảng đang xem. Quá sớm: lệnh ra hơn 120 Chu kỳ trước khi hỏng.",
    "gridPos": {
     "x": 0,
-    "y": 26,
+    "y": 36,
     "w": 6,
     "h": 9
    },
@@ -642,7 +814,7 @@
    },
    "gridPos": {
     "x": 6,
-    "y": 26,
+    "y": 36,
     "w": 6,
     "h": 9
    },
@@ -678,7 +850,7 @@
    "description": "RMSE trên các Máy đã hỏng: RUL thật = Chu kỳ cuối − tuổi của cửa sổ, chặn ở 125 như nhãn huấn luyện.",
    "gridPos": {
     "x": 12,
-    "y": 26,
+    "y": 36,
     "w": 6,
     "h": 9
    },
@@ -714,7 +886,7 @@
    "description": "Độ trễ đầu-cuối = lúc ghi Postgres − event_time lớn nhất của cửa sổ.",
    "gridPos": {
     "x": 18,
-    "y": 26,
+    "y": 36,
     "w": 6,
     "h": 9
    },
@@ -768,7 +940,7 @@
    "description": "Mỗi lần chạy DAG retrain_rul: ứng viên được nhận khi RMSE thấp hơn và F1 không thấp hơn Mô hình đang dùng, đo trên nhóm kiểm định.",
    "gridPos": {
     "x": 0,
-    "y": 35,
+    "y": 45,
     "w": 24,
     "h": 7
    },

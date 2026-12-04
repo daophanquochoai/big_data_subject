@@ -44,7 +44,7 @@ def score(windows, _batch_id):
               .select("machine_id", "window_end", "age", "rul_pred",
                       vector_to_array("failing_prob")[1].alias("failing_prob"), F.lit(m["version"]).alias("model_version"))
               .cache())
-    # Ít nhất một lần: khởi động lại giữa lô có thể ghi trùng lô đó (Mục 6.6 của v1/docs/architecture.md).
+    # Ít nhất một lần: khởi động lại giữa lô có thể ghi trùng lô đó
     (scored.withColumnRenamed("age", "window_end_cycle")
      .write.jdbc(JDBC_URL, "predictions", "append", JDBC_PROPS))
     orders = [tuple(r) for r in new_orders(scored).collect()]

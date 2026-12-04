@@ -1,69 +1,60 @@
-# PDM Training Control — DDP trên một máy
+# Huấn luyện qua Airflow — DDP trên một máy
 
 Tài liệu giải thích cơ chế, so sánh train tập trung, batch size và quy trình benchmark: [Hướng dẫn train DDP](../../docs/huong-dan-train-ddp.md).
 
-Ứng dụng training riêng: <http://localhost:8001/>. Sensor ở cổng 8000 chỉ liên kết sang training. Airflow: <http://localhost:8088>; Spark master: <http://localhost:8080>.
+Mọi thao tác huấn luyện làm trong Airflow: <http://localhost:8088> (không đăng nhập, chỉ mở trên localhost). Spark master: <http://localhost:8080>. Có hai DAG, tag `pdm`:
 
-Đã bỏ tab Máy train/SSH, API quản lý máy, thông tin đăng nhập và runner SSH theo yêu cầu. Hiện mọi lượt mới chạy bằng Docker trên máy hiện tại. Lịch sử và checkpoint cũ vẫn được giữ để xem lại.
+| DAG | Model | Các bước | Lịch |
+|---|---|---|---|
+| `single_node_rul_training` | PyTorch MLP, DDP N rank trong một container | `prepare_dataset >> train >> collect` | 02:00 giờ Việt Nam |
+| `retrain_rul` | Spark GBT đang phục vụ | `build_training_set >> train >> validate >> gate >> promote \| keep_current` | 07:00 giờ Việt Nam (`@daily`) |
 
 ## Khởi chạy
 
-Từ `v2` trên Windows có Docker Desktop:
+Cả nền tảng (sensor, Kafka, luồng Spark, Airflow), từ `v2` trên Windows có Docker Desktop:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\training\Start-Training.ps1
 ```
 
-Launcher build Spark/Airflow, workload PyTorch 2.6/CUDA 12.4, Training Control và sensor; tạo token nội bộ trong `.env.training` (gitignore), chuẩn bị dữ liệu làm việc và bật DAG `single_node_rul_training`. Không xóa volume hoặc model đang phục vụ. Service `training-state-init` giữ lịch sử từ sensor khi volume training chưa có; không ghi đè state đã tồn tại.
-
-Sau khi build:
+Chỉ phần huấn luyện, kéo image từ Docker Hub (`quochoai/pdm-airflow`, `quochoai/pdm-training`):
 
 ```powershell
-docker compose --env-file .env.training up -d
-docker compose --env-file .env.training logs --tail 60 airflow training-control
+docker compose -f training/docker-compose.yml up -d
 ```
+
+Stack này dùng `data/lake` của máy cho `retrain_rul` (kho do luồng sensor ghi). Không chạy cùng stack gốc: trùng cổng 8088/8080. Lần đầu dựng, Airflow tự chạy một lượt theo lịch cho mỗi DAG.
 
 ## Sử dụng
 
-1. Mở Training Control, kiểm tra Docker, image và DAG.
-2. Chọn CPU/Gloo hoặc CUDA/NCCL, số rank, epoch, batch size, learning rate và tỷ lệ máy trong nhóm train. Lưu cấu hình rồi bấm **Chạy ngay qua Airflow**.
-3. Xem tiến độ, từng rank, loss, RUL RMSE, F1, log, container và checkpoint. Có nút dừng và lịch sử.
-4. Bật lịch mỗi 5 phút, mỗi giờ hoặc 02:00 giờ Việt Nam. Lịch hiện lưu là 02:00 hằng ngày, CPU hai rank. Mỗi run giữ snapshot riêng.
-5. Tab **Pipeline Spark đang dùng** hiển thị DAG GBT hiện hữu, worker và cho phép chạy pipeline qua cổng kiểm định.
+1. Mở Airflow → **Dags**, lọc tag `pdm`.
+2. **Trigger** (▶) một DAG, sửa tham số trong form:
+   - `single_node_rul_training`: `device` (cpu/cuda), `world_size` (số rank), `epochs`, `batch_size`, `learning_rate`, `fraction` (tỷ lệ máy của nhóm train).
+   - `retrain_rul`: `max_failed` (số Máy ảo đã hỏng tối đa lấy từ kho), `fraction` (< 1 để cố ý học ít, thấy cổng kiểm định từ chối).
+3. Theo dõi ở tab **Grid** (mỗi cột một lượt, mỗi hàng một task), sơ đồ ở **Graph**. Bấm một ô → **Logs**: log spark-submit; log task `train` của PyTorch có loss, RUL RMSE, F1 từng epoch (`TRAINING_EVENT`).
+4. Bước lỗi: bấm ô đỏ → **Clear** để chạy lại từ bước đó. Dừng: **Mark as failed**; `docker start -a` chuyển tín hiệu nên torchrun cũng dừng.
+5. Spark UI của job đang chạy: <http://localhost:4041>.
 
-## Cơ chế thực thi
+## Cơ chế `single_node_rul_training`
 
-Airflow kiểm tra lịch mỗi phút, Spark chuẩn bị dataset C-MAPSS rồi runner tạo container local. `torchrun` khởi chạy các process DDP trong container. Mỗi rank học một phần dữ liệu và đồng bộ gradient với các rank còn lại. Hiện đường local dùng **một container cho một run**, với nhiều process/rank trong container.
+- `prepare_dataset`: spark-submit `export_torch_data.py` lên cụm, ghi `/data/training/torch-<thời điểm>/dataset.npz`.
+- `train`: `docker create` image `TRAINING_IMAGE` (giới hạn 2 CPU/3 GB, `--gpus all` khi `cuda`), chép dataset vào, `docker start -a` chạy `torchrun --nproc-per-node=world_size train.py`. Lỗi thì container được giữ lại để `docker logs`.
+- `collect`: chép `checkpoint.pt`, `result.json` ra `/models/torch/torch-<thời điểm>/`, xóa container.
 
-Tên container và hash cấu hình ổn định giúp retry tìm lại workload. UUID request chống gửi lặp. Toàn ứng dụng chỉ cho một run queued/starting/running cùng lúc. Khi hủy, chỉ giải phóng lượt sau khi xác nhận container đã dừng. Chỉ báo thành công khi đủ telemetry cuối của mọi rank và checkpoint hợp lệ. Chưa có resume sang container mới sau lỗi.
+Checkpoint PyTorch là ứng viên riêng. Model Spark GBT đang phục vụ và `models/current.json` chỉ đổi qua cổng kiểm định của `retrain_rul`.
 
-Máy hiện tại có 12 CPU logic và **một GTX 1650 Max-Q 4 GB**. Đã kiểm chứng CPU/Gloo hai rank và CUDA một rank; không coi hai rank CPU là hai GPU. Container local giới hạn 2 CPU/3 GB RAM. Muốn chạy nhiều GPU hoặc workload lớn cần điều chỉnh giới hạn và kiểm chứng trên phần cứng tương ứng.
+Máy hiện tại có 12 CPU logic và **một GTX 1650 Max-Q 4 GB**: kiểm chứng CPU/Gloo hai rank và CUDA một rank; không coi hai rank CPU là hai GPU.
 
-## Dữ liệu và model
+## Dữ liệu
 
 - C-MAPSS thực, tái sử dụng nhóm train/validation và logic cửa sổ Spark; loại nhóm replay khỏi train/validation.
-- 33 đặc trưng: tuổi máy, mean/std của 16 sensor. MLP dự đoán RUL cap 125 và hỏng trong 60 chu kỳ. Chuẩn hóa đầu vào bằng thống kê train, lưu cùng checkpoint.
-- Xuất tối đa 50.000 cửa sổ mỗi split theo thứ tự hash ổn định. Dataset cache dựa trên hash dữ liệu, thống kê, code tạo đặc trưng và tỷ lệ; mỗi run ghim checksum.
-- File raw gốc không bị sửa. `.local/cmapss` là bản làm việc được kiểm tra đủ 26 cột số; chỉ bỏ backtick định dạng khi token sau đó là số hợp lệ. Mọi sửa định dạng ghi trong manifest. FD003 gốc hiện có một token như vậy.
-- Checkpoint PyTorch là ứng viên riêng. Model Spark GBT đang phục vụ và `models/current.json` chỉ đổi theo pipeline kiểm định GBT hiện hữu.
-
-## State và vận hành
-
-State: volume `v2_training-state`, file `training.sqlite3`. Artifact local: volume `pdm_training_artifacts`, thư mục `runs/<hash>/checkpoint.pt` và `result.json`. Dataset/cache/log chuẩn bị: `v2/data/training/`. Container kết thúc được giữ để kiểm tra/reconcile; không xóa volume khi khởi chạy lại.
-
-Các run cũ vẫn đọc được; metadata topology cũ chỉ hiển thị như lịch sử. Cấu hình cũ được bỏ trường quản lý máy; lịch dùng chế độ đã gỡ được tắt để không vô tình chuyển thành lượt local. API không còn endpoint cấp credential hay nhận cấu hình SSH.
-
-Ứng dụng phục vụ cục bộ qua các cổng bind `127.0.0.1`, kế thừa cách truy cập không đăng nhập. Docker socket có quyền điều khiển Docker host; không mở cấu hình này ra mạng dùng chung. Token nội bộ không nằm trong frontend.
+- 33 đặc trưng: tuổi máy, mean/std của 16 sensor. MLP dự đoán RUL cap 125 và hỏng trong 60 chu kỳ. Chuẩn hóa bằng thống kê train, lưu cùng checkpoint. Tối đa 50.000 cửa sổ mỗi split.
+- File raw gốc không bị sửa. `.local/cmapss` (và `/data/raw/cmapss` trong image `pdm-airflow`) là bản làm việc do `prepare_runtime_data.py` kiểm tra đủ 26 cột số; chỉ bỏ backtick định dạng khi token sau đó là số hợp lệ, ghi trong manifest.
 
 ## Kiểm chứng
 
-32 test training đạt, gồm runner, API, giữ lịch sử, chuyển cấu hình cũ và từ chối các route/chế độ đã gỡ. Bộ sensor trước đó đạt 76 test. Từ `v2`, với môi trường dev có requirements, pytest và httpx:
+Ngày 04/12/2026, trên stack `training/docker-compose.yml`, chạy tuần tự qua API Airflow:
+- `single_node_rul_training` (cpu, 2 rank, 12 epoch): thành công, prepare 38 s, train 9 s; RUL RMSE 20.78, F1 0.835.
+- `retrain_rul` (mặc định): thành công trong 3 phút 47 giây; cổng kiểm định giữ model cũ (ứng viên RMSE 19.15 so với 18.69, F1 0.837 so với 0.842).
 
-Sau khi gỡ SSH, run 9 khởi chạy từ giao diện qua Airflow và hoàn tất 12 epoch CPU/Gloo hai rank. Lịch sử tăng từ 8 lên 9 lượt, không mất run cũ. Kiểm tra Edge tại 1440px và 375px không lỗi JavaScript, không tràn ngang; API quản lý máy trả 404.
-
-```powershell
-.\sensor\backend\.venv\Scripts\python.exe -m pip install -r training/requirements.txt pytest httpx
-.\sensor\backend\.venv\Scripts\python.exe -m pytest training/tests -q
-```
-
-Thiết kế tham khảo ba hướng: [một máy, Kubernetes, Slurm](../../docs/airflow-distributed-training-deployment.md). Các lượt thử nghiệm SSH trước đây được lưu trong [tài liệu lịch sử](../../docs/ssh-training-plan.md); tính năng đã gỡ khỏi ứng dụng.
+Thiết kế tham khảo ba hướng: [một máy, Kubernetes, Slurm](../../docs/airflow-distributed-training-deployment.md).

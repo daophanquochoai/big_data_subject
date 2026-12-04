@@ -1,4 +1,7 @@
-data/
+**/data/*
+!**/data/raw/
+**/data/raw/*
+!**/data/raw/cmapss/
 .venv/
 node_modules/
 dist/

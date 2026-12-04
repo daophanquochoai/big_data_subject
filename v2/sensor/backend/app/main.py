@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from app import truth
 from app.api import rest, ws
 from app.id_store import IdStore
 from app.sinks import KafkaSink
@@ -20,12 +21,14 @@ from engine.generators import parametric_model
 STATIC = Path(__file__).resolve().parents[1] / "static"  # bản build của FE, chép vào lúc build image
 
 
-def create_app(runner: Runner, scenarios: ScenarioStore, run_loop: bool = False) -> FastAPI:
+def create_app(runner: Runner, scenarios: ScenarioStore, run_loop: bool = False, truth_dsn: str = "") -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app):
         stop = threading.Event()
         if run_loop:
             threading.Thread(target=runner.loop, args=(stop,), name="runner", daemon=True).start()
+        if truth_dsn:
+            threading.Thread(target=truth.publish, args=(runner, truth_dsn, stop), name="truth", daemon=True).start()
         yield
         stop.set()
 
@@ -49,4 +52,5 @@ def build() -> FastAPI:
     sink = KafkaSink(settings.kafka_bootstrap, settings.kafka_linger_ms)
     sink.ensure_topics(settings.topics, settings.kafka_replication_factor)
     runner = Runner(dataset, sink, IdStore(settings.state_dir / "next_id"), settings.readings_topic, settings.failures_topic)
-    return create_app(runner, ScenarioStore(settings.state_dir / "scenarios"), run_loop=True)
+    return create_app(runner, ScenarioStore(settings.state_dir / "scenarios"), run_loop=True,
+                      truth_dsn=settings.postgres_dsn)

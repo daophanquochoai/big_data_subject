@@ -14,6 +14,13 @@ order = {t.task_id: sorted(t.downstream_task_ids) for t in dag.tasks}
 assert order == {"build_training_set": ["train"], "train": ["validate"], "validate": ["gate"],
                  "gate": ["keep_current", "promote"], "promote": [], "keep_current": []}, order
 assert dag.max_active_runs == 1
+spec = importlib.util.spec_from_file_location("single", "/app/dags/single_node_rul_training.py")
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+dag = mod.single_node_rul_training()
+order = {t.task_id: sorted(t.downstream_task_ids) for t in dag.tasks}
+assert order == {"prepare_dataset": ["train"], "train": ["collect"], "collect": ["gate"],
+                 "gate": ["keep_current", "promote"], "promote": [], "keep_current": []}, order
+assert dag.max_active_runs == 1
 print("ok")
 """
 

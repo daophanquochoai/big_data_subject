@@ -1,4 +1,3 @@
-"""Lệnh bảo trì (Mục 8 của v1/docs/architecture.md), tính bằng Chu kỳ vì số Chu kỳ mỗi giây đổi được."""
 from pyspark.sql import Window
 from pyspark.sql import functions as F
 

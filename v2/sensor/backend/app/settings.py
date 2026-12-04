@@ -23,6 +23,7 @@ class Settings(BaseModel):
     readings_partitions: int = Field(3, ge=1)
     failures_topic: str = "machine.failed"
     failures_partitions: int = Field(1, ge=1)
+    postgres_dsn: str = "postgresql://pdm:pdm@postgres:5432/pdm"  # nơi ghi số thực tế cho Grafana; rỗng là tắt
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":

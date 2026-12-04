@@ -1,0 +1,7 @@
+*
+!spark/src
+!spark/dags
+!training/prepare_runtime_data.py
+!data/raw/cmapss
+!models
+**/__pycache__

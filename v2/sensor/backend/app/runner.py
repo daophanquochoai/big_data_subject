@@ -17,6 +17,7 @@ from engine.fleet import TICKS_PER_SECOND, Fleet, Machine
 log = logging.getLogger(__name__)
 TICK = 1 / TICKS_PER_SECOND
 WATCH_BUFFER = 1000  # Bản tin giữ cho mỗi người đang xem một Máy ảo
+RECENT_FAILURES = 10_000  # Sự kiện hỏng chờ ghi vào Postgres; quá thì bỏ cái cũ nhất (Postgres rớt hơn một giờ)
 
 
 def iso(t: datetime) -> str:
@@ -33,6 +34,7 @@ class Runner:
         self.config_lock = threading.Lock()  # đọc-gộp-thay cấu hình từ API là một bước, không ghi đè lẫn nhau
         self.stats = {}
         self.watched = {}  # mã máy -> các bộ đệm, mỗi người đang xem một bộ đệm (thứ tự, Bản tin)
+        self.recent_failures = deque(maxlen=RECENT_FAILURES)  # app/truth.py lấy dần để ghi vào Postgres
         self._seq = itertools.count()
         self.reset()
 
@@ -79,6 +81,7 @@ class Runner:
                 break
             counters["sent"] += 1  # cả hai topic, để so được với số Kafka xác nhận
         counters["failed"] += len(failures)
+        self.recent_failures.extend(failures)
         self.sink.poll()
 
     def _update_stats(self):

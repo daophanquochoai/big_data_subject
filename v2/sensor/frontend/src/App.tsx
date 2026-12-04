@@ -21,7 +21,7 @@ export function App() {
   };
 
   useEffect(() => {
-    if (new URLSearchParams(location.search).get('tab') === 'training') location.replace('http://localhost:8001/'+location.search);
+    if (new URLSearchParams(location.search).get('tab') === 'training') location.replace('http://localhost:8088/dags/single_node_rul_training');
     api.config().then(setConfig);
   }, []);
 
@@ -51,7 +51,7 @@ export function App() {
           <nav className="tabs">
             <button className={tab === "monitor" ? "on" : ""} onClick={() => selectTab("monitor")}>Theo dõi</button>
             <button className={tab === "preview" ? "on" : ""} onClick={() => selectTab("preview")}>Xem trước</button>
-            <a className="training-link" href="http://localhost:8001/">Huấn luyện ↗</a>
+            <a className="training-link" href="http://localhost:8088/dags/single_node_rul_training">Huấn luyện ↗</a>
           </nav>
           {tab === "monitor" && (
             <>

@@ -66,6 +66,7 @@ services:
     build: sensor
     environment:
       KAFKA_BOOTSTRAP: kafka:9092
+      POSTGRES_DSN: postgresql://pdm:${POSTGRES_PASSWORD:-pdm}@postgres:5432/pdm  # số thực tế cho Grafana
     volumes:
       - ${CMAPSS_DATA_DIR:-./data/raw/cmapss}:/data/raw/cmapss:ro
       - ./models:/models:ro       # đọc norm_stats/groups.json
@@ -75,39 +76,10 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
       init:
         condition: service_completed_successfully
-
-  training-control:
-    build:
-      context: training
-      dockerfile: control.Dockerfile
-    env_file:
-      - path: .env.training
-        required: false
-    environment:
-      AIRFLOW_API_URL: http://airflow:8080
-      AIRFLOW_PUBLIC_URL: http://localhost:8088
-      SPARK_MASTER_UI_URL: http://spark-master:8080
-      TRAINING_IMAGE: pdm-training:local
-      TRAINING_HOST_NAME: ${COMPUTERNAME:-single-host}
-    volumes:
-      - training-state:/state
-      - ./models:/models:ro
-      - /var/run/docker.sock:/var/run/docker.sock
-    ports:
-      - "127.0.0.1:8001:8000"
-    depends_on:
-      training-state-init:
-        condition: service_completed_successfully
-
-  training-state-init:
-    image: pdm-v2
-    command: python /training/migrate_state.py
-    volumes:
-      - sensor-state:/old:ro
-      - training-state:/state
-      - ./training:/training:ro
 
   postgres:
     image: postgres:17
@@ -222,7 +194,6 @@ services:
       SPARK_MASTER: spark://spark-master:7077
       SPARK_PUBLIC_DNS: localhost
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pdm}
-      TRAINING_API_URL: http://training-control:8000
       TRAINING_IMAGE: pdm-training:local
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "False"
       AIRFLOW__CORE__PARALLELISM: "2"
@@ -232,7 +203,6 @@ services:
       - ${CMAPSS_DATA_DIR:-./data/raw/cmapss}:/data/raw/cmapss:ro
       - ./models:/models
       - airflow-home:/opt/airflow-home
-      - ./training:/training:ro
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - "127.0.0.1:8088:8080"
@@ -244,7 +214,6 @@ services:
         condition: service_completed_successfully
 
 volumes:
-  training-state:
   airflow-home:
   kafka:
   sensor-state:
